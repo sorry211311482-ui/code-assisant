@@ -1,0 +1,457 @@
+/* ============================================================================
+ * F23 PatchConfirmCard 独立样式（高密度工程深色主题，零外部样式冲突）
+ * 支持窄容器（右栏 OpenUI 导读流 360-420px）与宽容器（中栏主画布 ≥680px）自适应布局
+ * ============================================================================ */
+
+.pc-root {
+  container-type: inline-size;
+  container-name: patch-confirm;
+  background: var(--bg-panel);
+  border: 1px solid var(--status-warning-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pc-root--readonly {
+  border-color: var(--role-reference-border);
+}
+
+.pc-root--applied {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.pc-root--error {
+  border-color: var(--status-danger-border);
+}
+
+.pc-root--rejected {
+  border-color: var(--border-default);
+}
+
+/* ---------- Header ---------- */
+
+.pc-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pc-title-block {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.pc-target-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pc-target-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-code);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.pc-meta-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Banners ---------- */
+
+.pc-banner {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.5;
+  display: grid;
+  gap: 6px;
+}
+
+.pc-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pc-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+
+.pc-banner--readonly {
+  background: var(--role-reference-bg);
+  border: 1px solid var(--role-reference-border);
+  color: #dbeafe;
+}
+
+.pc-banner--danger {
+  background: var(--status-danger-bg);
+  border: 1px solid var(--status-danger-border);
+  color: #fecaca;
+}
+
+.pc-banner--conflict {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.52);
+  color: #fee2e2;
+}
+
+.pc-banner--success {
+  background: var(--status-success-bg);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #d1fae5;
+}
+
+.pc-banner--neutral {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+}
+
+.pc-banner-hint {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.pc-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.pc-sha-compare {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+  background: rgba(11, 15, 23, 0.55);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+}
+
+/* ---------- Risk & Impact Summary ---------- */
+
+.pc-risk-card {
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  display: grid;
+  gap: 7px;
+}
+
+.pc-risk-card--high {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.38);
+}
+
+.pc-risk-card--medium {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: var(--status-warning-border);
+}
+
+.pc-risk-card--low {
+  background: rgba(16, 185, 129, 0.07);
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+.pc-risk-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pc-impact-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+
+.pc-stat-add {
+  color: var(--diff-add-text);
+  font-weight: 700;
+}
+
+.pc-stat-del {
+  color: var(--diff-del-text);
+  font-weight: 700;
+}
+
+.pc-stat-muted {
+  color: var(--text-muted);
+}
+
+.pc-risk-text {
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+
+.pc-risk-reasons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pc-risk-chip {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+}
+
+.pc-files-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* ---------- Unified Diff Viewer ---------- */
+
+.pc-diff-box {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-code);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.pc-diff-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.pc-diff-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pc-diff-scroll {
+  max-height: 260px;
+  overflow: auto;
+  padding: 4px 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.pc-diff-scroll--expanded {
+  max-height: 560px;
+}
+
+.pc-diff-line {
+  display: grid;
+  grid-template-columns: 36px 36px 20px minmax(0, 1fr);
+  align-items: stretch;
+  min-width: max-content;
+  border-left: 3px solid transparent;
+}
+
+.pc-diff-line--add {
+  background: var(--diff-add-bg);
+  color: var(--diff-add-text);
+  border-left-color: var(--status-success);
+}
+
+.pc-diff-line--del {
+  background: var(--diff-del-bg);
+  color: var(--diff-del-text);
+  border-left-color: var(--status-danger);
+}
+
+.pc-diff-line--hunk {
+  background: var(--diff-hunk-bg);
+  color: var(--diff-hunk-text);
+  border-left-color: var(--role-reference);
+  font-weight: 600;
+}
+
+.pc-diff-line--meta {
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text-muted);
+}
+
+.pc-diff-line--no_newline {
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--status-warning);
+  font-style: italic;
+}
+
+.pc-diff-line--context {
+  color: var(--text-primary);
+}
+
+.pc-diff-lineno {
+  padding: 0 6px;
+  text-align: right;
+  color: var(--text-muted);
+  user-select: none;
+  font-size: 11px;
+  border-right: 1px solid rgba(59, 75, 102, 0.35);
+}
+
+.pc-diff-prefix {
+  text-align: center;
+  user-select: none;
+  font-weight: 700;
+}
+
+.pc-diff-code {
+  padding: 0 10px 0 4px;
+  white-space: pre;
+}
+
+/* ---------- Two-Step Explicit Confirmation Gate ---------- */
+
+.pc-gate-box {
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid var(--status-warning-border);
+  display: grid;
+  gap: 6px;
+}
+
+.pc-gate-box--checked {
+  background: rgba(16, 185, 129, 0.09);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.pc-ack-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pc-ack-label--disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.pc-ack-checkbox {
+  margin-top: 2px;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--status-warning);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.pc-gate-hint {
+  font-size: 11px;
+  color: #fde68a;
+  padding-left: 23px;
+}
+
+/* ---------- Action Footer ---------- */
+
+.pc-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pc-footer-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.pc-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.pc-spin {
+  animation: pc-rotate 1s linear infinite;
+}
+
+@keyframes pc-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@container patch-confirm (max-width: 440px) {
+  .pc-diff-line {
+    grid-template-columns: 28px 28px 16px minmax(0, 1fr);
+  }
+
+  .pc-diff-lineno {
+    padding: 0 3px;
+    font-size: 10px;
+  }
+
+  .pc-footer-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
