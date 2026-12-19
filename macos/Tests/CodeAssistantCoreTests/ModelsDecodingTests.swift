@@ -207,4 +207,151 @@ final class ModelsDecodingTests: XCTestCase {
         XCTAssertEqual(envelope.error.message, "仓库不存在")
         XCTAssertEqual(envelope.error.hint, "请先挂载仓库")
     }
+
+    func testDecodeArchitectureOverviewAndCachedExplanation() throws {
+        let json = """
+        {
+            "repo_id": "repo_123",
+            "layout_kind": "monorepo",
+            "modules": [
+                {
+                    "id": "mod_abc",
+                    "label": "packages/agent",
+                    "scope_path": "packages/agent",
+                    "category": "package",
+                    "language": "typescript",
+                    "file_count": 6,
+                    "symbol_count": 85,
+                    "entry_file": "packages/agent/src/index.ts",
+                    "entry_line": 1,
+                    "summary_hint": "Agent runtime with [Chord](../../packages/chord) and `tools`",
+                    "mastery": "unread",
+                    "cached_explanation": {
+                        "repo_id": "repo_123",
+                        "target_id": "mod_abc",
+                        "target_kind": "module",
+                        "label": "packages/agent",
+                        "file_path": "packages/agent/src/index.ts",
+                        "content_hash": "0123456789abcdef",
+                        "one_liner": "把一次提问和后续工具结果串成连续对话。",
+                        "why_exists": "调用方只提交问题，由同一处维护多轮消息的顺序。",
+                        "key_concepts": ["消息历史", "工具调用"],
+                        "reading_order": ["先看入口导出的 Agent，再看 agent-loop.ts。"],
+                        "model": "deepseek-chat",
+                        "prompt_version": "node_explain_v1",
+                        "updated_at": "2026-12-19T12:00:00Z",
+                        "cached": true
+                    }
+                },
+                {
+                    "id": "mod_def",
+                    "label": "packages/ai",
+                    "scope_path": "packages/ai",
+                    "category": "package",
+                    "language": "typescript",
+                    "file_count": 292,
+                    "symbol_count": 2150,
+                    "entry_file": "packages/ai/src/index.ts",
+                    "entry_line": 1,
+                    "summary_hint": "Unified LLM API",
+                    "mastery": "mastered",
+                    "cached_explanation": null
+                }
+            ],
+            "edges": [
+                {
+                    "from_id": "mod_abc",
+                    "to_id": "mod_def",
+                    "relation": "depends_on",
+                    "weight": 4
+                }
+            ],
+            "hidden_glue_count": 4190
+        }
+        """
+
+        let overview = try decoder.decode(ArchitectureOverviewResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(overview.repoID, "repo_123")
+        XCTAssertEqual(overview.layoutKind, "monorepo")
+        XCTAssertEqual(overview.modules.count, 2)
+        XCTAssertEqual(overview.edges.count, 1)
+        XCTAssertEqual(overview.hiddenGlueCount, 4190)
+
+        let agent = overview.modules[0]
+        XCTAssertEqual(agent.shortName, "agent")
+        XCTAssertEqual(agent.groupPrefix, "packages")
+        XCTAssertEqual(agent.displayLanguage, "TypeScript")
+        XCTAssertEqual(agent.shortLanguageBadge, "TS")
+        XCTAssertEqual(agent.cleanedSummaryHint, "Agent runtime with Chord and tools")
+        XCTAssertEqual(agent.preferredCardSummary, "把一次提问和后续工具结果串成连续对话。")
+        XCTAssertTrue(agent.hasCachedExplanation)
+        XCTAssertEqual(agent.cachedExplanation?.keyConcepts, ["消息历史", "工具调用"])
+        XCTAssertEqual(agent.cachedExplanation?.model, "deepseek-chat")
+        XCTAssertEqual(agent.cachedExplanation?.cached, true)
+
+        let ai = overview.modules[1]
+        XCTAssertNil(ai.cachedExplanation)
+        XCTAssertEqual(ai.preferredCardSummary, "Unified LLM API")
+        XCTAssertEqual(ai.mastery, .mastered)
+
+        XCTAssertEqual(overview.edges[0].fromID, "mod_abc")
+        XCTAssertEqual(overview.edges[0].toID, "mod_def")
+        XCTAssertEqual(overview.edges[0].weight, 4)
+    }
+
+    func testEncodeExplainRequestAndScopedArchitectureMapRequest() throws {
+        let explainReq = ExplainRequest(
+            targetID: "mod_abc",
+            targetKind: "module",
+            label: "packages/agent",
+            filePath: "packages/agent/src/index.ts",
+            startLine: 1,
+            scopePath: "packages/agent",
+            upstream: ["packages/coding-agent"],
+            downstream: ["packages/ai"],
+            forceRefresh: true
+        )
+        let data = try JSONEncoder().encode(explainReq)
+        let dict = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(dict["target_id"] as? String, "mod_abc")
+        XCTAssertEqual(dict["target_kind"] as? String, "module")
+        XCTAssertEqual(dict["file_path"] as? String, "packages/agent/src/index.ts")
+        XCTAssertEqual(dict["start_line"] as? Int, 1)
+        XCTAssertEqual(dict["scope_path"] as? String, "packages/agent")
+        XCTAssertEqual(dict["upstream"] as? [String], ["packages/coding-agent"])
+        XCTAssertEqual(dict["downstream"] as? [String], ["packages/ai"])
+        XCTAssertEqual(dict["force_refresh"] as? Bool, true)
+
+        let mapReq = ArchitectureMapRequest(scopePath: "packages/agent", hideGlue: true, maxNodes: 16)
+        let mapData = try JSONEncoder().encode(mapReq)
+        let mapDict = try XCTUnwrap(JSONSerialization.jsonObject(with: mapData) as? [String: Any])
+        XCTAssertEqual(mapDict["scope_path"] as? String, "packages/agent")
+        XCTAssertEqual(mapDict["hide_glue"] as? Bool, true)
+        XCTAssertEqual(mapDict["max_nodes"] as? Int, 16)
+    }
+
+    func testDecodeLLMNotConfiguredErrorEnvelope() throws {
+        let json = """
+        {
+            "error": {
+                "code": "LLM_NOT_CONFIGURED",
+                "message": "尚未配置 DeepSeek。",
+                "hint": "请在后端配置环境变量 DEEPSEEK_API_KEY 后重试。",
+                "trace_id": "tr_b9aa8176643948a992ab620498ad2230",
+                "details": {}
+            }
+        }
+        """
+        let envelope = try decoder.decode(APIErrorEnvelope.self, from: Data(json.utf8))
+        XCTAssertEqual(envelope.error.code, "LLM_NOT_CONFIGURED")
+        XCTAssertEqual(envelope.error.hint, "请在后端配置环境变量 DEEPSEEK_API_KEY 后重试。")
+
+        let apiErr = APIError.httpError(statusCode: 503, envelope: envelope.error)
+        let mapped = ExplanationStateMapper.state(for: apiErr)
+        if case .llmNotConfigured(let msg) = mapped {
+            XCTAssertTrue(msg.contains("DEEPSEEK_API_KEY"))
+        } else {
+            XCTFail("Expected .llmNotConfigured, got \(mapped)")
+        }
+    }
 }

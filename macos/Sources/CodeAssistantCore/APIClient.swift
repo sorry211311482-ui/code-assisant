@@ -1,10 +1,31 @@
 import Foundation
 
-public enum APIError: LocalizedError, Sendable {
+public enum APIError: LocalizedError, Equatable, Sendable {
     case invalidURL(String)
     case httpError(statusCode: Int, envelope: APIErrorBody?)
     case decodingFailed(String)
     case transportError(String)
+
+    public var statusCode: Int? {
+        if case .httpError(let statusCode, _) = self {
+            return statusCode
+        }
+        return nil
+    }
+
+    public var errorCode: String? {
+        if case .httpError(_, let envelope) = self {
+            return envelope?.code
+        }
+        return nil
+    }
+
+    public var errorBody: APIErrorBody? {
+        if case .httpError(_, let envelope) = self {
+            return envelope
+        }
+        return nil
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -74,14 +95,33 @@ public final class CodeAssistantAPIClient: Sendable {
         let _: EmptyJSON = try await send(path: "/api/repos/\(encodedID)", method: "DELETE")
     }
 
-    public func fetchArchitectureMap(
+    public func fetchArchitectureOverview(
         repoID: String,
         hideGlue: Bool = true,
-        maxNodes: Int = 16,
-        entryHint: String? = nil
+        maxModules: Int = 20
+    ) async throws -> ArchitectureOverviewResponse {
+        let encodedID = encodePathSegment(repoID)
+        let payload = ArchitectureOverviewRequest(
+            hideGlue: hideGlue,
+            maxModules: maxModules
+        )
+        return try await send(
+            path: "/api/repos/\(encodedID)/architecture-overview",
+            method: "POST",
+            body: payload
+        )
+    }
+
+    public func fetchArchitectureMap(
+        repoID: String,
+        scopePath: String? = nil,
+        entryHint: String? = nil,
+        hideGlue: Bool = true,
+        maxNodes: Int = 16
     ) async throws -> ArchitectureMapResponse {
         let encodedID = encodePathSegment(repoID)
         let payload = ArchitectureMapRequest(
+            scopePath: scopePath,
             entryHint: entryHint,
             hideGlue: hideGlue,
             maxNodes: maxNodes
@@ -90,6 +130,40 @@ public final class CodeAssistantAPIClient: Sendable {
             path: "/api/repos/\(encodedID)/architecture-map",
             method: "POST",
             body: payload
+        )
+    }
+
+    public func fetchCachedExplanation(
+        repoID: String,
+        targetID: String
+    ) async throws -> NodeExplanation? {
+        let encodedRepo = encodePathSegment(repoID)
+        let encodedTarget = encodePathSegment(targetID)
+        do {
+            let explanation: NodeExplanation = try await send(
+                path: "/api/repos/\(encodedRepo)/explain/\(encodedTarget)",
+                method: "GET"
+            )
+            return explanation
+        } catch let apiError as APIError {
+            if case .httpError(let statusCode, let envelope) = apiError,
+               statusCode == 404 || envelope?.code == "EXPLANATION_NOT_FOUND" {
+                return nil
+            }
+            throw apiError
+        }
+    }
+
+    public func generateExplanation(
+        repoID: String,
+        request: ExplainRequest
+    ) async throws -> NodeExplanation {
+        let encodedRepo = encodePathSegment(repoID)
+        return try await send(
+            path: "/api/repos/\(encodedRepo)/explain",
+            method: "POST",
+            body: request,
+            timeoutInterval: 60
         )
     }
 
@@ -156,8 +230,14 @@ public final class CodeAssistantAPIClient: Sendable {
 
     private struct EmptyJSON: Decodable {}
 
+    private static let pathSegmentAllowedCharacters: CharacterSet = {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        return allowed
+    }()
+
     private func encodePathSegment(_ segment: String) -> String {
-        segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? segment
+        segment.addingPercentEncoding(withAllowedCharacters: Self.pathSegmentAllowedCharacters) ?? segment
     }
 
     private func buildURL(path: String, queryItems: [URLQueryItem]) throws -> URL {
@@ -178,12 +258,16 @@ public final class CodeAssistantAPIClient: Sendable {
     private func send<Response: Decodable>(
         path: String,
         method: String,
-        queryItems: [URLQueryItem] = []
+        queryItems: [URLQueryItem] = [],
+        timeoutInterval: TimeInterval? = nil
     ) async throws -> Response {
         let url = try buildURL(path: path, queryItems: queryItems)
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let timeoutInterval {
+            request.timeoutInterval = timeoutInterval
+        }
         return try await execute(request)
     }
 
@@ -191,13 +275,17 @@ public final class CodeAssistantAPIClient: Sendable {
         path: String,
         method: String,
         queryItems: [URLQueryItem] = [],
-        body: Body
+        body: Body,
+        timeoutInterval: TimeInterval? = nil
     ) async throws -> Response {
         let url = try buildURL(path: path, queryItems: queryItems)
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        if let timeoutInterval {
+            request.timeoutInterval = timeoutInterval
+        }
         request.httpBody = try JSONEncoder().encode(body)
         return try await execute(request)
     }

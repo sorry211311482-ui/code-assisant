@@ -556,14 +556,14 @@ Agent 循环**仅暴露只读检索/分析工具与「只生成提案不落盘�
 - 统一错误信封中，缺密钥返回 503 `LLM_NOT_CONFIGURED`，hint 提示配置 `DEEPSEEK_API_KEY`。提示注入返回 403 `PROMPT_INJECTION_BLOCKED`，模型请求失败或 JSON 不合规返回 502 `LLM_UPSTREAM_ERROR`。POST 导读在 `X-Trace-Id` 或错误信封关联脱敏 Trace，仅记操作、缓存命中、模型、提示词版本、token、耗时和结果，不记录源码、提示词正文或模型回复。
 - 验收见 `backend/tests/test_f28_layered_map_and_explain.py` 和 F05/F26/F27 回归。真实 pi 仓库只读验证模块、跨包边和耗时，目标低于 5 秒。
 
-## macOS 原生 SwiftUI 客户端（Module 1：应用壳与代码地图）
+## macOS 原生 SwiftUI 客户端（Module 1 & 1.5：应用壳、L1/L2 分层地图与按需 AI 导读）
 
 ### 定位与范围
 - **形态**：基于 Swift Package Manager（`macos/Package.swift`，macOS 14+）构建原生 macOS SwiftUI 应用 `CodeAssistant.app`，直接复用本地 Python FastAPI 后端（`backend/`）冻结 REST API，不修改也不破坏现有后端契约、测试与 `evals/`。
-- **第一期边界**：专注做好「原生应用壳 + 交互式代码地图」，单主视图突出地图画布，不内置多标签页、不暴露 Mock/Live 调试开关、不默认铺开三栏。
+- **边界**：专注做好「原生应用壳 + L1/L2 分层交互式代码地图 + 按需 AI 导读」，单主视图突出地图画布，延续 Apple 原生极简视觉（系统浅色/深色自适应材质、细边框、单一 `.accentColor`、充足留白），不内置多标签页、不暴露 Mock/Live 调试开关、不默认铺开三栏。
 - **模块拆分**：
-  - `macos/Sources/CodeAssistantCore/`：数据模型（严格对齐 `snake_case` REST 契约）、绕过系统代理的本地 HTTP `APIClient`、无重叠拓扑分层布局与上下游链路计算引擎 `GraphLayoutEngine`、自动探测/按需拉起与退出回收子进程的 `BackendManager`（可独立执行 `swift test`）。
-  - `macos/Sources/CodeAssistantApp/`：原生 SwiftUI 窗口与菜单、极简原生 `.toolbar`、空态欢迎页与 `NSOpenPanel` 仓库挂载、整屏点阵画布与贝塞尔有向连线、点击高亮上下游链路与按需展开的 `.inspector(isPresented:)` 节点详情面板。
+  - `macos/Sources/CodeAssistantCore/`：数据模型（严格对齐 `snake_case` REST 契约，含 `ArchitectureOverviewResponse`、`ModuleNode`、`ModuleEdge`、`NodeExplanation`、`ExplainRequest` 与 `scope_path` 钻取请求）、绕过系统代理的本地 HTTP `APIClient`（含 `architecture-overview`、`architecture-map`、`GET/POST /explain` 与统一错误信封映射）、支持 L1 加权跨包图与 L2 符号调用图的无重叠分层布局引擎 `GraphLayoutEngine`、分层导航与导读状态模型、以及自动探测/按需拉起与退出回收子进程的 `BackendManager`（可独立执行 `swift test`）。
+  - `macos/Sources/CodeAssistantApp/`：原生 SwiftUI 窗口与菜单、极简原生 `.toolbar`、空态欢迎页与 `NSOpenPanel` 仓库挂载、整屏点阵画布与贝塞尔有向连线（L1 轻微体现边权重 `weight`）、L1 模块总览卡片与 L2 符号调用卡片、左上角毛玻璃面包屑（`<repo> › <scope_path>`）、点击高亮上下游链路与按需展开的 `.inspector(isPresented:)` 节点详情面板（含按需 AI 导读与 SQLite 缓存展示）。
 - **打包与启动脚本**：
   - `scripts/build_macos_app.sh`：编译原生二进制并组装标准可双击运行的 `macos/build/CodeAssistant.app`（含 `Info.plist`、`CFBundleIdentifier`、应用图标与仓库根目录元数据；构建产物已加入 `.gitignore`）。
   - `scripts/open_macos_app.sh`：自动检查并在缺失或源码更新时构建后拉起 `CodeAssistant.app`。
@@ -573,10 +573,15 @@ Agent 循环**仅暴露只读检索/分析工具与「只生成提案不落盘�
 2. **按需自动拉起**：若未探测到运行中的后端，自动定位仓库根目录与本地 Python/Uvicorn（优先 `.venv/bin/uvicorn` / `.venv/bin/python`，再回退系统/环境 Python 3.11+），选取空闲回环端口（默认从 `18001` 起探测，先做 IPv4/IPv6 连接与 bind 双校验），后台拉起 `uvicorn backend.app.main:app` 并轮询 `/api/health` 就绪。
 3. **优雅回收**：仅追踪并记录由本 App 自行拉起的子进程句柄；在应用退出（`applicationWillTerminate`）时优雅终止自身子进程，绝不误杀用户已运行的外部后端服务。
 
-### 代码地图交互与排版契约（Module 1）
-- **布局与视觉**：`GraphLayoutEngine` 对有向图执行确定性去环拓扑分层，并在单层节点密集时平衡折行分列（兼顾链式调用与扇出型中心依赖图），保证所有节点卡片边界严格无重叠且在「适应画布（Fit to View）」下保持清晰可读；采用系统浅色/深色自适应材质、细边框、单一系统强调色（`.accentColor`）与掌握度语义圆点（待读灰 / 有困惑橙 / 已掌握绿）。
-- **核心交互**：
-  - 原生 Toolbar 提供仓库切换菜单、`+ 添加仓库`（`NSOpenPanel` + 角色选择 `reference`/`workspace` 调用 `POST /api/repos/mount`）、节点搜索框、缩放控制（`-` / 百分比 / `+` / `适应画布`）与刷新按钮；
-  - 点击任意节点立即高亮其直接上游/下游节点与连线，其余节点柔和降暗（opacity ~0.25），并按需展开右侧 `.inspector` 显示路径、语言/角色标签、实时同步 `PUT /api/memory/{repo_id}/nodes/{node_id}` 的掌握度与一句话笔记、可点击居中跳转的上下游芯片、`GET /api/repos/{repo_id}/file` 源码行区间预览以及 VS Code / PyCharm / Finder 快捷打开；
-  - 画布左下角半透明胶囊展示 `<repo> · <N> 个核心模块 · 已过滤 <M> 个辅助文件`。
+### 代码地图交互与排版契约（L1 总览 ↔ L2 钻取与按需 AI 导读）
+- **默认 L1 模块总览**：选中仓库后默认调用 `POST /api/repos/{repo_id}/architecture-overview`，展示顶层模块卡片与跨包依赖图；`GraphLayoutEngine` 执行确定性去环拓扑分层与加权重心排序，保证所有模块卡片严格无重叠，L1 连线粗细与透明度按 `weight` 柔和缩放并在悬停/选中时高亮直接上下游依赖及引用文件数（`<模块> · <N> 处`）。
+- **L1 模块卡片**：展示掌握度圆点、简洁模块名（如 `agent` 配副标 `packages`）、语言标识与文件数、以及优先展示已缓存 `cached_explanation.one_liner`（无缓存时柔和展示 `summary_hint`，限 2 行清爽排版）。单击选中并展开 `.inspector`；**双击模块**或点击 Inspector 主按钮 **`进入模块内部 →`** 立即带 `scope_path` 调用 `POST /api/repos/{repo_id}/architecture-map` 钻入 L2 符号调用图并自动 Fit to View。普通单目录仓（`layout_kind == "single"` 且模块数 ≤ 1）同样可顺滑进入 L2。
+- **L2 面包屑与动态元信息胶囊**：
+  - 钻入 L2 后画布左上角显示极简毛玻璃面包屑胶囊 `<repo> › <scope_path>`，点击 `<repo>` 一键返回 L1 总览；
+  - 画布左下角半透明胶囊随层级动态切换：L1 为 `<repo> · <M> 个模块 · <E> 条依赖 · 已过滤 <G> 项`，L2 为 `<scope_path> · <N> 个核心符号 · <E> 条调用`。
+- **右侧 `.inspector` 节点详情与按需 AI 导读（SQLite 缓存）**：
+  - 顶部紧接节点元信息展示克制的「AI 导读」卡片：选中 L1 模块时直接复用 `cached_explanation`，选中 L2 符号时异步请求 `GET /api/repos/{repo_id}/explain/{target_id}`（404 视为未缓存），离线秒开且不自动触发推理；
+  - 已缓存时展示 `one_liner`、`why_exists`、`key_concepts` 标签、`reading_order` 阅读顺序及底部 `已缓存 · <model>` 与刷新按钮 `↻`（`force_refresh=true`）；未缓存时显示简洁的 **`生成 AI 导读`** 按钮（调用 `POST /api/repos/{repo_id}/explain`）；
+  - 后端返回 `503 LLM_NOT_CONFIGURED`、`403 PROMPT_INJECTION_BLOCKED`、`429 LLM_BUDGET_EXCEEDED` 或 `502 LLM_UPSTREAM_ERROR` 时，均在导读卡片内柔和展示中文提示，不弹系统报错框，静态地图与源码预览可继续离线使用；
+  - L1 Inspector 额外提供主按钮 **`进入模块内部 →`** 与带引用文件数的上下游模块芯片（如 `packages/ai · 71 处`）；L1/L2 均保留掌握度切换、一句话笔记实时同步（`PUT /api/memory/{repo_id}/nodes/{node_id}`）、源码预览（`GET /api/repos/{repo_id}/file`）与 VS Code / PyCharm / Finder 快捷打开。
 

@@ -1,12 +1,50 @@
 import CodeAssistantCore
 import SwiftUI
 
+enum InspectorTarget {
+    case module(ModuleNode)
+    case symbol(ArchitectureNode)
+
+    var title: String {
+        switch self {
+        case .module(let mod): return mod.label
+        case .symbol(let node): return node.label
+        }
+    }
+
+    var filePath: String {
+        switch self {
+        case .module(let mod): return mod.entryFile
+        case .symbol(let node): return node.filePath
+        }
+    }
+
+    var startLine: Int {
+        switch self {
+        case .module(let mod): return mod.entryLine
+        case .symbol(let node): return node.startLine
+        }
+    }
+
+    var mastery: Mastery {
+        switch self {
+        case .module(let mod): return mod.mastery
+        case .symbol(let node): return node.mastery
+        }
+    }
+
+    var targetKindLabel: String {
+        switch self {
+        case .module: return "模块"
+        case .symbol: return "符号"
+        }
+    }
+}
+
 struct NodeInspectorView: View {
     @Bindable var viewModel: AppViewModel
-    let node: ArchitectureNode
+    let target: InspectorTarget
     let repo: RepoInfo
-
-    private var highlight: ChainHighlight? { viewModel.chainHighlight }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,6 +57,17 @@ struct NodeInspectorView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    AIExplanationCardView(
+                        state: viewModel.explanationState,
+                        targetKindLabel: target.targetKindLabel,
+                        onGenerate: {
+                            viewModel.requestExplanation(forceRefresh: false)
+                        },
+                        onRefresh: {
+                            viewModel.requestExplanation(forceRefresh: true)
+                        }
+                    )
+
                     masterySection
                     oneLinerSection
                     Divider()
@@ -37,14 +86,14 @@ struct NodeInspectorView: View {
     // MARK: - Header
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 8) {
                 Circle()
-                    .fill(node.mastery.dotColor)
+                    .fill(target.mastery.dotColor)
                     .frame(width: 9, height: 9)
                     .padding(.top, 6)
 
-                Text(node.label)
+                Text(target.title)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.primary)
                     .textSelection(.enabled)
@@ -69,28 +118,80 @@ struct NodeInspectorView: View {
                 .help("关闭详情面板 (Esc)")
             }
 
-            Text("\(node.filePath):\(node.startLine)")
+            Text("\(target.filePath):\(target.startLine)")
                 .font(.system(size: 11.5, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
 
-            HStack(spacing: 6) {
-                tagPill(text: node.inferredLanguage, systemImage: "chevron.left.forwardslash.chevron.right")
+            headerTags
+
+            switch target {
+            case .module(let module):
+                if !module.cleanedSummaryHint.isEmpty, viewModel.explanationState.explanation == nil {
+                    Text(module.cleanedSummaryHint)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        viewModel.drillIntoModule(module)
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("进入模块内部")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 2)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+                .padding(.top, 2)
+
+            case .symbol(let node):
+                if !node.roleSummary.isEmpty {
+                    Text(node.roleSummary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 1)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var headerTags: some View {
+        switch target {
+        case .module(let module):
+            InspectorFlowLayout(spacing: 6) {
+                tagPill(
+                    text: module.displayLanguage,
+                    systemImage: "chevron.left.forwardslash.chevron.right"
+                )
+                tagPill(text: module.categoryDisplayTitle, systemImage: "shippingbox")
+                tagPill(
+                    text: "\(module.fileCount) 文件 · \(module.symbolCount) 符号",
+                    systemImage: "doc.text"
+                )
+            }
+        case .symbol(let node):
+            InspectorFlowLayout(spacing: 6) {
+                tagPill(
+                    text: node.inferredLanguage,
+                    systemImage: "chevron.left.forwardslash.chevron.right"
+                )
                 tagPill(
                     text: repo.role.shortBadge,
                     systemImage: repo.role == .reference ? "lock.fill" : "pencil"
                 )
                 if node.isCore {
-                    tagPill(text: "核心模块", systemImage: "sparkles")
+                    tagPill(text: "核心符号", systemImage: "sparkles")
                 }
-            }
-
-            if !node.roleSummary.isEmpty {
-                Text(node.roleSummary)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
             }
         }
     }
@@ -133,7 +234,7 @@ struct NodeInspectorView: View {
             }
 
             Picker("掌握度", selection: Binding(
-                get: { node.mastery },
+                get: { target.mastery },
                 set: { viewModel.updateMastery($0) }
             )) {
                 ForEach(Mastery.allCases) { level in
@@ -149,10 +250,10 @@ struct NodeInspectorView: View {
 
     private var oneLinerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionLabel("一句话笔记")
+            sectionLabel("我的学习笔记")
 
             TextField(
-                "用一句话记下这个模块的职责或关键入口…",
+                "用一句话记下这个\(target.targetKindLabel)的职责或关键入口…",
                 text: Binding(
                     get: { viewModel.oneLinerDraft },
                     set: { viewModel.scheduleOneLinerSave($0) }
@@ -177,32 +278,119 @@ struct NodeInspectorView: View {
         }
     }
 
-    // MARK: - Upstream & Downstream Chips
+    // MARK: - Upstream & Downstream Relations (L1 Weighted Modules / L2 Symbols)
 
+    @ViewBuilder
     private var relationsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        switch target {
+        case .module:
+            let highlight = viewModel.selectedModuleHighlight
+            let upstream = highlight?.upstreamLinks ?? []
+            let downstream = highlight?.downstreamLinks ?? []
+
+            VStack(alignment: .leading, spacing: 12) {
+                moduleRelationGroup(
+                    title: "上游调用模块",
+                    count: upstream.count,
+                    emptyText: "无上游依赖（顶层入口模块）",
+                    systemImage: "arrow.up.left",
+                    links: upstream
+                )
+
+                moduleRelationGroup(
+                    title: "下游依赖模块",
+                    count: downstream.count,
+                    emptyText: "无下游依赖（基础叶子模块）",
+                    systemImage: "arrow.down.right",
+                    links: downstream
+                )
+            }
+
+        case .symbol:
+            let highlight = viewModel.chainHighlight
             let upstream = highlight?.upstreamNodes ?? []
             let downstream = highlight?.downstreamNodes ?? []
 
-            relationGroup(
-                title: "上游调用方",
-                count: upstream.count,
-                emptyText: "无直接上游（入口模块）",
-                systemImage: "arrow.up.left",
-                nodes: upstream
-            )
+            VStack(alignment: .leading, spacing: 12) {
+                symbolRelationGroup(
+                    title: "上游调用方",
+                    count: upstream.count,
+                    emptyText: "无直接上游（入口符号）",
+                    systemImage: "arrow.up.left",
+                    nodes: upstream
+                )
 
-            relationGroup(
-                title: "下游被调用方",
-                count: downstream.count,
-                emptyText: "无直接下游（叶子模块）",
-                systemImage: "arrow.down.right",
-                nodes: downstream
-            )
+                symbolRelationGroup(
+                    title: "下游被调用方",
+                    count: downstream.count,
+                    emptyText: "无直接下游（叶子符号）",
+                    systemImage: "arrow.down.right",
+                    nodes: downstream
+                )
+            }
         }
     }
 
-    private func relationGroup(
+    private func moduleRelationGroup(
+        title: String,
+        count: Int,
+        emptyText: String,
+        systemImage: String,
+        links: [ModuleDependencyLink]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                sectionLabel(title)
+                Text("\(count)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+            }
+
+            if links.isEmpty {
+                Text(emptyText)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.tertiary)
+            } else {
+                InspectorFlowLayout(spacing: 6) {
+                    ForEach(links) { link in
+                        Button {
+                            withAnimation(.easeOut(duration: 0.18)) {
+                                viewModel.selectModule(link.module.id, centerOnCanvas: true)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: systemImage)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(Color.accentColor)
+                                Text(link.module.label)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                Text("· \(link.weight) 处")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4.5)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(Color(nsColor: .controlBackgroundColor))
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 0.6)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help("跳转到 \(link.module.label)（\(link.weight) 个文件引用）")
+                    }
+                }
+            }
+        }
+    }
+
+    private func symbolRelationGroup(
         title: String,
         count: Int,
         emptyText: String,
@@ -223,7 +411,7 @@ struct NodeInspectorView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(.tertiary)
             } else {
-                FlowChipsLayout(spacing: 6) {
+                InspectorFlowLayout(spacing: 6) {
                     ForEach(nodes) { related in
                         Button {
                             withAnimation(.easeOut(duration: 0.18)) {
@@ -297,7 +485,7 @@ struct NodeInspectorView: View {
     private var sourcePreviewSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                sectionLabel("源码预览")
+                sectionLabel("入口源码预览")
                 Spacer()
                 if let slice = viewModel.sourceSlice {
                     Text("L\(slice.startLine)–L\(slice.endLine) / \(slice.totalLines) 行")
@@ -326,7 +514,7 @@ struct NodeInspectorView: View {
                 ScrollView([.horizontal, .vertical]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(slice.numberedLines) { line in
-                            let isTarget = line.number == node.startLine
+                            let isTarget = line.number == target.startLine
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text("\(line.number)")
                                     .font(.system(size: 11, design: .monospaced))
@@ -350,7 +538,7 @@ struct NodeInspectorView: View {
                     }
                     .padding(.vertical, 8)
                 }
-                .frame(minHeight: 220, maxHeight: 340)
+                .frame(minHeight: 210, maxHeight: 320)
                 .background(codeContainerBackground)
             }
         }
@@ -369,54 +557,5 @@ struct NodeInspectorView: View {
         Text(title)
             .font(.system(size: 11.5, weight: .semibold))
             .foregroundStyle(.secondary)
-    }
-}
-
-/// Simple wrapping flow layout for upstream/downstream node chips.
-private struct FlowChipsLayout: Layout {
-    let spacing: CGFloat
-
-    init(spacing: CGFloat = 6) {
-        self.spacing = spacing
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? 320
-        var currentX: CGFloat = 0
-        var currentY: CGFloat = 0
-        var rowHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX > 0 && currentX + size.width > maxWidth {
-                currentX = 0
-                currentY += rowHeight + spacing
-                rowHeight = 0
-            }
-            currentX += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: maxWidth, height: currentY + rowHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var currentX = bounds.minX
-        var currentY = bounds.minY
-        var rowHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
-                currentX = bounds.minX
-                currentY += rowHeight + spacing
-                rowHeight = 0
-            }
-            subview.place(
-                at: CGPoint(x: currentX, y: currentY),
-                proposal: ProposedViewSize(size)
-            )
-            currentX += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
     }
 }
