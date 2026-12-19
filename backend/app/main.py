@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,11 +10,27 @@ from pydantic import BaseModel, ConfigDict, Field
 # the repository root as backend.app.main:app.
 if __package__ == "backend.app":
     sys.modules.setdefault("app", sys.modules[__package__])
+elif __package__ == "app":
+    # Make shared contracts importable when launched from backend/ as app.main.
+    root = str(Path(__file__).resolve().parents[2])
+    if root not in sys.path:
+        sys.path.append(root)
 
 from app.config import Settings
 
 from .errors import install_exception_handlers
-from .routers import architecture, files, health, ide, memory, patches, repos, traces
+from .routers import (
+    analysis,
+    architecture,
+    files,
+    guide,
+    health,
+    ide,
+    memory,
+    patches,
+    repos,
+    traces,
+)
 
 APP_VERSION = "0.1.0"
 
@@ -40,6 +57,8 @@ def create_app() -> FastAPI:
     app.include_router(patches.router)
     app.include_router(ide.router)
     app.include_router(traces.router)
+    app.include_router(analysis.router)
+    app.include_router(guide.router)
 
     @app.post("/api/_validation_probe")
     def _validation_probe(payload: _ValidationProbe) -> dict[str, int]:
