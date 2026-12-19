@@ -1,0 +1,510 @@
+/* ============================================================================
+ * F17 三栏工作台主布局与组件样式
+ * 高密度深色工程 IDE + 架构白板风格，保证桌面与较窄视口下 0 横向溢出
+ * ============================================================================ */
+
+.wb-shell {
+  height: 100vh;
+  width: 100%;
+  max-width: 100vw;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+.wb-shell--resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.wb-shell__topbar {
+  flex-shrink: 0;
+  z-index: 20;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+
+.wb-shell__body {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  overflow: hidden;
+}
+
+.wb-shell__left {
+  width: var(--sidebar-left-width);
+  min-width: 210px;
+  max-width: 300px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+
+.wb-shell__center {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.wb-resize-handle {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  border-left: 1px solid var(--border-subtle);
+  transition: background-color 0.15s ease;
+}
+
+.wb-resize-handle:hover,
+.wb-resize-handle--active,
+.wb-resize-handle:focus-visible {
+  background: rgba(56, 189, 248, 0.25);
+  outline: none;
+}
+
+.wb-shell__right {
+  width: clamp(280px, var(--right-pane-width, 400px), 44vw);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-panel);
+}
+
+/* ---------- TopBar ---------- */
+
+.wb-topbar {
+  min-height: var(--topbar-height);
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  position: relative;
+}
+
+.wb-topbar__section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.wb-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding-right: 6px;
+  border-right: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.wb-brand__title {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.wb-repo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  max-width: 100%;
+}
+
+.wb-repo-pill--reference.wb-repo-pill--active {
+  border-color: var(--role-reference-border);
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.2);
+}
+
+.wb-repo-pill--workspace.wb-repo-pill--active {
+  border-color: var(--role-workspace-border);
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.2);
+}
+
+.wb-repo-role-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: transparent;
+}
+
+.wb-repo-role-btn--reference {
+  color: var(--role-reference);
+  background: var(--role-reference-bg);
+  border-color: var(--role-reference-border);
+}
+
+.wb-repo-role-btn--workspace {
+  color: var(--role-workspace);
+  background: var(--role-workspace-bg);
+  border-color: var(--role-workspace-border);
+}
+
+.wb-select {
+  background: var(--bg-input);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--text-primary);
+  max-width: 180px;
+  text-overflow: ellipsis;
+}
+
+.wb-select:focus {
+  outline: 1px solid var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.wb-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wb-icon-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.wb-icon-btn--active {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--accent-primary);
+  background: var(--accent-primary-bg);
+}
+
+.wb-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 12px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+  z-index: 40;
+  display: grid;
+  gap: 8px;
+}
+
+/* ---------- LeftSidebar ---------- */
+
+.wb-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wb-sidebar__repo-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 8px 8px 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.wb-sidebar__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+}
+
+.wb-sidebar__tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 6px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wb-sidebar__tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.wb-sidebar__tab--active {
+  color: var(--accent-primary);
+  border-bottom-color: var(--accent-primary);
+  background: var(--bg-panel);
+}
+
+.wb-sidebar__controls {
+  padding: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 6px;
+}
+
+.wb-sidebar__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px 8px 12px;
+}
+
+.wb-input {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.wb-input:focus {
+  outline: 1px solid var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.wb-tree-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+  min-width: 0;
+}
+
+.wb-tree-row:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.wb-tree-row--active {
+  background: var(--accent-primary-bg);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--text-primary);
+}
+
+.wb-tree-row__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+/* ---------- CenterCanvas ---------- */
+
+.wb-center {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wb-center__tabbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  overflow-x: auto;
+}
+
+.wb-center__tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wb-center__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 11px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.wb-center__tab:hover {
+  color: var(--text-primary);
+}
+
+.wb-center__tab--active {
+  color: var(--accent-primary);
+  border-bottom-color: var(--accent-primary);
+}
+
+.wb-center__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px;
+}
+
+.wb-dual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+/* ---------- RightGuidePanel ---------- */
+
+.wb-guide {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.wb-guide__header {
+  flex-shrink: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wb-guide__stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wb-guide__composer {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  display: grid;
+  gap: 8px;
+}
+
+.wb-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wb-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wb-chip:hover:not(:disabled) {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+  background: var(--accent-primary-bg);
+}
+
+/* ---------- Responsive (Narrow Desktop / Tablet) ---------- */
+
+@media (max-width: 1180px) {
+  .wb-shell__left {
+    width: 220px;
+    min-width: 190px;
+  }
+
+  .wb-shell__right {
+    width: clamp(270px, 34vw, 350px);
+  }
+
+  .wb-select {
+    max-width: 140px;
+  }
+
+  .wb-dual-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .wb-shell__left {
+    width: 200px;
+    min-width: 175px;
+  }
+
+  .wb-shell__right {
+    width: clamp(250px, 34vw, 320px);
+  }
+
+  .wb-center__tab {
+    padding: 8px 8px;
+    font-size: 11.5px;
+  }
+}
+
+/* 避免 @openuidev/react-lang 开发态右下角悬浮按钮遮挡右栏底部提问发送按钮 */
+[data-openui-devtools-root] {
+  display: none !important;
+}
