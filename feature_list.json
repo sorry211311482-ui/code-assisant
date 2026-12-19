@@ -262,7 +262,7 @@
       "运行单 Agent 导读循环，查 JSONL Trace 确认记录 prompt_version=code_guide_v1、每轮工具调用与 token_usage，且工具集不含 confirm_patch",
       "模拟超出最大 6 轮或 token 预算场景，断言循环强制停止并优雅收敛输出"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F14",
