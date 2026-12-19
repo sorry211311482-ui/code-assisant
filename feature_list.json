@@ -112,7 +112,7 @@
       "调用 POST .../confusions 与 PATCH .../confusions/{id} 新增并标记解决困惑",
       "重启后端或新建 DB 连接后调用 GET /api/memory/{repo_id}，断言数据完整持久化且支持按 mastery 过滤"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F07",
