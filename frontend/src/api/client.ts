@@ -56,7 +56,7 @@ async function liveRequest<T>(path: string, init?: RequestInit): Promise<T> {
       error: {
         code: "NETWORK_UNREACHABLE",
         message: `无法连接后端服务 (${getApiBaseUrl()})`,
-        hint: "请确认本地 FastAPI 后端已启动在 127.0.0.1:8000，或切回顶部「Mock 模式」进行离线验证。",
+        hint: `请确认本地 FastAPI 后端已启动在 ${getApiBaseUrl()}，或切回顶部「Mock 模式」进行离线验证。`,
         trace_id: `tr_client_${Date.now()}`,
         details: { cause: err instanceof Error ? err.message : String(err) },
       },
