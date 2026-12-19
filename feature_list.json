@@ -389,7 +389,7 @@
       "悬停或点击极简伪代码中的映射行，断言右侧/左侧对应真实源码行高亮定位",
       "点击「步进运行」按钮，断言触发 run_step_trace 动作并切换至 StepExecutionPlayer"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F21",
