@@ -283,7 +283,7 @@
       "调用 POST /api/analysis/dual-diff 对比参考仓与我的项目模块，断言返回符合 DualRepoDiffData Schema 的 similarities 与按严重度分级的 gaps",
       "查 Trace 验证未越权修改参考仓且结果与过程一致"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F15",
