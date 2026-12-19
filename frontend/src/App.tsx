@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Renderer, type OpenUIError } from "@openuidev/react-lang";
+import type { OpenUIError } from "@openuidev/react-lang";
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
   Cpu,
+  Layers,
   Lock,
   PencilLine,
   Play,
@@ -19,8 +21,21 @@ import type {
   GuideStreamEvent,
   HealthResponse,
   RepoInfo,
+  SseErrorEvent,
 } from "./contracts/types";
-import { f16SmokeLibrary, probeOpenUIRuntime } from "./openui/smokeCheck";
+import {
+  codeGuideLibrary,
+  OpenUIRenderer,
+  probeOpenUIRuntime,
+  type OpenUIAction,
+} from "./openui";
+import {
+  ALL_SEVEN_COMPONENTS_SCRIPT,
+  BROKEN_OPENUI_SCRIPT,
+  CONTRACT_STREAM_ERROR_FIXTURE,
+  CONTRACT_STREAM_EVENTS_FIXTURE,
+  UNKNOWN_COMPONENT_SCRIPT,
+} from "./openui/scenarios";
 
 type ContractTab =
   | "architecture"
@@ -62,8 +77,9 @@ export function App() {
   const [sseEvents, setSseEvents] = useState<GuideStreamEvent[]>([]);
   const [openuiBuffer, setOpenuiBuffer] = useState<string>("");
   const [isStreaming, setIsStreaming] = useState(false);
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<SseErrorEvent["data"] | null>(null);
   const [rendererErrors, setRendererErrors] = useState<OpenUIError[]>([]);
+  const [actionLog, setActionLog] = useState<OpenUIAction[]>([]);
   const abortRef = useRef<AbortController | null>(null);
 
   const loadBootstrap = useCallback(async () => {
@@ -216,19 +232,92 @@ export function App() {
         if (evt.event === "openui_delta") {
           setOpenuiBuffer((prev) => prev + evt.data.delta);
         } else if (evt.event === "error") {
-          setStreamError(`${evt.data.code}: ${evt.data.message}`);
+          setStreamError(evt.data);
         }
       }
     } catch (err) {
       if ((err as DOMException)?.name === "AbortError") return;
       if (err instanceof ApiClientError) {
-        setStreamError(`${err.envelope.error.code}: ${err.envelope.error.message}`);
+        setStreamError({
+          code: err.envelope.error.code,
+          message: err.envelope.error.message,
+          trace_id: err.envelope.error.trace_id,
+        });
       } else {
-        setStreamError(err instanceof Error ? err.message : String(err));
+        setStreamError({
+          code: "STREAM_ERROR",
+          message: err instanceof Error ? err.message : String(err),
+          trace_id: `tr_ui_${Date.now()}`,
+        });
       }
     } finally {
       setIsStreaming(false);
     }
+  }, []);
+
+  const replayScriptChunked = useCallback(async (script: string, chunkSize = 180) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setSseEvents([]);
+    setOpenuiBuffer("");
+    setStreamError(null);
+    setRendererErrors([]);
+    setIsStreaming(true);
+
+    try {
+      for (let offset = 0; offset < script.length; offset += chunkSize) {
+        if (controller.signal.aborted) return;
+        const delta = script.slice(offset, offset + chunkSize);
+        setSseEvents((prev) => [...prev, { event: "openui_delta", data: { delta } }]);
+        setOpenuiBuffer((prev) => prev + delta);
+        await new Promise((resolve) => setTimeout(resolve, 12));
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsStreaming(false);
+      }
+    }
+  }, []);
+
+  const replayFixtureEvents = useCallback(async (events: GuideStreamEvent[]) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setSseEvents([]);
+    setOpenuiBuffer("");
+    setStreamError(null);
+    setRendererErrors([]);
+    setIsStreaming(true);
+
+    try {
+      for (const evt of events) {
+        if (controller.signal.aborted) return;
+        setSseEvents((prev) => [...prev, evt]);
+        if (evt.event === "openui_delta") {
+          // 细粒度切片模拟流式半包渲染
+          const text = evt.data.delta;
+          for (let i = 0; i < text.length; i += 64) {
+            if (controller.signal.aborted) return;
+            setOpenuiBuffer((prev) => prev + text.slice(i, i + 64));
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+        } else if (evt.event === "error") {
+          setStreamError(evt.data);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 12));
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsStreaming(false);
+      }
+    }
+  }, []);
+
+  const handleOpenUIAction = useCallback((action: OpenUIAction) => {
+    setActionLog((prev) => [action, ...prev].slice(0, 12));
   }, []);
 
   useEffect(() => {
@@ -267,13 +356,15 @@ export function App() {
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Cpu size={18} color="var(--accent-primary)" />
           <strong style={{ fontSize: 14, letterSpacing: "0.02em" }}>code-assisant</strong>
-          <span className="wb-badge wb-badge--muted mono">F16 · OpenUI Scaffold &amp; Mock Layer</span>
+          <span className="wb-badge wb-badge--muted mono">
+            F18 · OpenUI 7-Component Registry &amp; Renderer
+          </span>
           <span
             data-testid="openui-probe-badge"
             className={`wb-badge ${allOpenUIOk ? "wb-badge--success" : "wb-badge--danger"}`}
           >
             <CheckCircle2 size={12} />
-            OpenUI Runtime {allOpenUIOk ? "Ready" : "Error"}
+            OpenUI Registry ({openuiProbe.registeredComponents.length}/7)
           </span>
         </div>
 
@@ -352,6 +443,20 @@ export function App() {
               <span className="wb-badge wb-badge--success mono">
                 zod: {openuiProbe.zodReady ? "OK" : "ERR"}
               </span>
+              <span className="wb-badge wb-badge--reference mono">
+                whitelist: {openuiProbe.registeredComponents.length} components
+              </span>
+            </div>
+
+            <div
+              data-testid="openui-whitelist-badges"
+              style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}
+            >
+              {openuiProbe.registeredComponents.map((compName) => (
+                <span key={compName} className="wb-badge wb-badge--muted mono">
+                  {compName}
+                </span>
+              ))}
             </div>
 
             {bootstrapError ? (
@@ -494,9 +599,9 @@ export function App() {
           >
             <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <Sparkles size={15} color="var(--accent-primary)" />
-              OpenUI Lang SSE 流式渲染冒烟（&lt;Renderer /&gt;）
+              OpenUI Lang 7 组件流式渲染与动作总线（&lt;OpenUIRenderer /&gt;）
             </strong>
-            <div style={{ display: "flex", gap: 6 }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button
                 type="button"
                 data-testid="replay-sse-btn"
@@ -509,6 +614,35 @@ export function App() {
               </button>
               <button
                 type="button"
+                data-testid="replay-all7-btn"
+                className="wb-btn wb-btn--primary"
+                onClick={() => void replayScriptChunked(ALL_SEVEN_COMPONENTS_SCRIPT, 200)}
+                disabled={isStreaming}
+              >
+                <Layers size={12} />
+                全量 7 组件流
+              </button>
+              <button
+                type="button"
+                data-testid="replay-fixture-stream-btn"
+                className="wb-btn"
+                onClick={() => void replayFixtureEvents(CONTRACT_STREAM_EVENTS_FIXTURE)}
+                disabled={isStreaming}
+              >
+                契约流 Fixture
+              </button>
+              <button
+                type="button"
+                data-testid="replay-fixture-error-btn"
+                className="wb-btn wb-btn--danger"
+                onClick={() => void replayFixtureEvents(CONTRACT_STREAM_ERROR_FIXTURE)}
+                disabled={isStreaming}
+              >
+                <ShieldAlert size={12} />
+                契约错误 Fixture
+              </button>
+              <button
+                type="button"
                 data-testid="simulate-sse-error-btn"
                 className="wb-btn wb-btn--danger"
                 onClick={() => void runOpenUIStream(true)}
@@ -516,6 +650,25 @@ export function App() {
               >
                 <ShieldAlert size={12} />
                 模拟拦截事件
+              </button>
+              <button
+                type="button"
+                data-testid="inject-unknown-component-btn"
+                className="wb-btn wb-btn--warning"
+                onClick={() => void replayScriptChunked(UNKNOWN_COMPONENT_SCRIPT, 160)}
+                disabled={isStreaming}
+              >
+                <AlertTriangle size={12} />
+                非法组件降级
+              </button>
+              <button
+                type="button"
+                data-testid="inject-broken-script-btn"
+                className="wb-btn wb-btn--warning"
+                onClick={() => void replayScriptChunked(BROKEN_OPENUI_SCRIPT, 120)}
+                disabled={isStreaming}
+              >
+                损坏脚本兜底
               </button>
             </div>
           </div>
@@ -563,38 +716,17 @@ export function App() {
             )}
           </div>
 
-          {streamError && (
-            <div
-              data-testid="sse-error-banner"
-              style={{
-                padding: 10,
-                borderRadius: 6,
-                background: "var(--status-danger-bg)",
-                border: "1px solid var(--status-danger-border)",
-                color: "#fecaca",
-                fontSize: 12,
-              }}
-            >
-              <strong>SSE 拦截 / 错误：</strong> {streamError}
-            </div>
-          )}
-
           {rendererErrors.length > 0 && (
             <div
-              style={{
-                padding: 10,
-                borderRadius: 6,
-                background: "var(--status-warning-bg)",
-                border: "1px solid var(--status-warning-border)",
-                color: "#fde68a",
-                fontSize: 12,
-              }}
+              data-testid="openui-parser-error-count"
+              className="mono"
+              style={{ fontSize: 11, color: "var(--status-warning)" }}
             >
-              OpenUI Parser 提示：{rendererErrors.map((e) => e.message).join("; ")}
+              onError 捕获 {rendererErrors.length} 条 OpenUI 诊断事件
             </div>
           )}
 
-          {/* @openuidev/react-lang <Renderer /> */}
+          {/* @openuidev/react-lang <OpenUIRenderer /> */}
           <div
             data-testid="openui-renderer-container"
             style={{
@@ -605,16 +737,58 @@ export function App() {
               minHeight: 220,
             }}
           >
-            {openuiBuffer ? (
-              <Renderer
-                response={openuiBuffer}
-                library={f16SmokeLibrary}
-                isStreaming={isStreaming}
-                onError={(errs) => setRendererErrors(errs)}
-              />
+            <OpenUIRenderer
+              response={openuiBuffer}
+              library={codeGuideLibrary}
+              isStreaming={isStreaming}
+              streamError={streamError}
+              onAction={handleOpenUIAction}
+              onError={(errs) => setRendererErrors(errs)}
+            />
+          </div>
+
+          {/* 统一 onAction 动作分发日志 */}
+          <div
+            data-testid="openui-action-log"
+            style={{
+              padding: "8px 10px",
+              borderRadius: 6,
+              background: "var(--bg-code)",
+              border: "1px solid var(--border-subtle)",
+              display: "grid",
+              gap: 6,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: 12 }}>onAction 统一动作总线日志</strong>
+              <span className="wb-badge wb-badge--muted mono">{actionLog.length} events</span>
+            </div>
+            {actionLog.length === 0 ? (
+              <span style={{ color: "var(--text-muted)", fontSize: 11 }}>
+                点击上方组件按钮（节点定位、IDE 跳转、步进运行、确认补丁、更新掌握度等）查看结构化动作分发
+              </span>
             ) : (
-              <div style={{ color: "var(--text-muted)", fontSize: 12 }}>
-                等待 OpenUI Lang 增量脚本到达...
+              <div style={{ display: "grid", gap: 4, maxHeight: 160, overflowY: "auto" }}>
+                {actionLog.map((act, idx) => (
+                  <div
+                    key={`${act.type}-${act.timestamp}-${idx}`}
+                    data-testid={`action-log-item-${act.type}`}
+                    className="mono"
+                    style={{
+                      fontSize: 11,
+                      padding: "4px 6px",
+                      borderRadius: 4,
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-subtle)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    <span style={{ color: "var(--accent-primary)", fontWeight: 700 }}>
+                      {act.type}
+                    </span>{" "}
+                    {JSON.stringify(act.params)}
+                  </div>
+                ))}
               </div>
             )}
           </div>
