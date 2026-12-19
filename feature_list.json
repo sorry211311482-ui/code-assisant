@@ -51,7 +51,7 @@
       "运行 PathGuard 测试验证 ../ 路径穿越、仓外绝对路径、指向仓外的 symlink 全部返回 PATH_OUT_OF_BOUNDS",
       "运行敏感文件测试验证 .env、*.pem、id_rsa 返回 SENSITIVE_FILE_BLOCKED，guard 用例 3/3 通过"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F04",
