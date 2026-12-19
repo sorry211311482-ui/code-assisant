@@ -1,0 +1,26 @@
+[
+  {
+    "event": "meta",
+    "data": {"trace_id": "tr_guide_01", "model": "deepseek-chat", "prompt_version": "openui_system_v1"}
+  },
+  {
+    "event": "tool_event",
+    "data": {"step": 1, "tool": "query_learning_memory", "status": "ok", "summary": "找到 tick 的一条待解答困惑"}
+  },
+  {
+    "event": "openui_delta",
+    "data": {"delta": "root = WorkspaceResponse(\"回顾任务调度\", \"先处理你上次留下的合并顺序问题。\", [memory1])\n"}
+  },
+  {
+    "event": "openui_delta",
+    "data": {"delta": "memory1 = LearningMemoryCard({repo_id: \"repo_ref_01\", node_id: \"tick\", module_title: \"tick\", one_liner: \"先对同一份状态快照执行整批任务，再统一合并结果。\", upstream: [\"run\"], downstream: [\"run_one\"], mastery: \"confused\", confusions: [{id: \"q1\", question: \"两个任务更新同一个键时，合并顺序由谁决定？\", resolved: false}]})\n"}
+  },
+  {
+    "event": "done",
+    "data": {
+      "trace_id": "tr_guide_01", "finish_reason": "completed",
+      "token_usage": {"prompt_tokens": 1820, "completion_tokens": 160, "total_tokens": 1980},
+      "latency_ms": 1240
+    }
+  }
+]

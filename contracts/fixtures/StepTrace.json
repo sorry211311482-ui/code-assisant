@@ -1,0 +1,55 @@
+{
+  "trace_id": "st_python_01",
+  "repo_id": "repo_ref_01",
+  "file_path": "engine/worker.py",
+  "language": "python",
+  "entry_symbol": "run_one",
+  "mode": "real",
+  "fallback_reason": null,
+  "code_lines": [
+    {"line": 3, "text": "def run_one(prompt):"},
+    {"line": 4, "text": "    replies = []"},
+    {"line": 5, "text": "    answer = llm.complete(prompt)"},
+    {"line": 6, "text": "    replies.append(answer)"},
+    {"line": 7, "text": "    return replies"}
+  ],
+  "mocked_calls": [
+    {"step_index": 2, "target": "llm.complete", "kind": "llm_mock", "args_summary": "prompt='解释 tick'", "mock_return": "[MOCKED_LLM_RESPONSE]"}
+  ],
+  "steps": [
+    {
+      "index": 0, "line": 3, "function": "run_one", "event": "call",
+      "locals_snapshot": {"prompt": "解释 tick"},
+      "locals_diff": {"added": {"prompt": "解释 tick"}, "changed": {}, "removed": []},
+      "structure_events": [], "stdout_delta": "", "explanation": "进入单任务处理函数。"
+    },
+    {
+      "index": 1, "line": 4, "function": "run_one", "event": "line",
+      "locals_snapshot": {"prompt": "解释 tick", "replies": []},
+      "locals_diff": {"added": {"replies": []}, "changed": {}, "removed": []},
+      "structure_events": [{"target": "replies", "op": "init", "summary": "创建空回复列表"}],
+      "stdout_delta": "", "explanation": "每个任务使用自己的列表。"
+    },
+    {
+      "index": 2, "line": 5, "function": "run_one", "event": "line",
+      "locals_snapshot": {"prompt": "解释 tick", "replies": [], "answer": "[MOCKED_LLM_RESPONSE]"},
+      "locals_diff": {"added": {"answer": "[MOCKED_LLM_RESPONSE]"}, "changed": {}, "removed": []},
+      "structure_events": [], "stdout_delta": "", "explanation": "沙箱拦截模型调用并返回固定占位文本。"
+    },
+    {
+      "index": 3, "line": 6, "function": "run_one", "event": "line",
+      "locals_snapshot": {"prompt": "解释 tick", "replies": ["[MOCKED_LLM_RESPONSE]"], "answer": "[MOCKED_LLM_RESPONSE]"},
+      "locals_diff": {"added": {}, "changed": {"replies": ["[MOCKED_LLM_RESPONSE]"]}, "removed": []},
+      "structure_events": [{"target": "replies", "op": "append", "summary": "列表长度从 0 变为 1"}],
+      "stdout_delta": "", "explanation": "把这一条回复加入待合并的结果。"
+    },
+    {
+      "index": 4, "line": 7, "function": "run_one", "event": "return",
+      "locals_snapshot": {"prompt": "解释 tick", "replies": ["[MOCKED_LLM_RESPONSE]"], "answer": "[MOCKED_LLM_RESPONSE]"},
+      "locals_diff": {"added": {}, "changed": {}, "removed": []},
+      "structure_events": [], "stdout_delta": "", "explanation": "将列表交回调度器。"
+    }
+  ],
+  "truncated": false,
+  "duration_ms": 12
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LearningMemory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repo_id", "node_id", "module_title", "one_liner", "upstream", "downstream", "mastery", "confusions"],
+  "properties": {
+    "repo_id": {"type": "string", "pattern": "\\S"},
+    "node_id": {"type": "string", "pattern": "\\S"},
+    "module_title": {"type": "string"},
+    "one_liner": {"type": "string"},
+    "upstream": {"type": "array", "items": {"type": "string"}},
+    "downstream": {"type": "array", "items": {"type": "string"}},
+    "mastery": {"type": "string", "enum": ["unread", "confused", "mastered"]},
+    "confusions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "question", "resolved"],
+        "properties": {
+          "id": {"type": "string", "pattern": "\\S"},
+          "question": {"type": "string", "pattern": "\\S"},
+          "resolved": {"type": "boolean"},
+          "answer": {"type": "string"}
+        }
+      }
+    }
+  }
+}

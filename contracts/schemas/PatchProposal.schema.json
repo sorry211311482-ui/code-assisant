@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PatchProposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "proposal_id", "repo_id", "target_path", "confirm_token", "expires_at",
+    "unified_diff", "risk_summary", "base_sha256"
+  ],
+  "properties": {
+    "proposal_id": {"type": "string", "pattern": "\\S"},
+    "repo_id": {"type": "string", "pattern": "\\S"},
+    "target_path": {"type": "string", "pattern": "\\S"},
+    "confirm_token": {"type": "string", "pattern": "\\S"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "unified_diff": {"type": "string", "pattern": "(^|\\n)--- [^\\n]+\\n\\+\\+\\+ [^\\n]+\\n@@ "},
+    "risk_summary": {"type": "string"},
+    "base_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}(?![\\s\\S])"}
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "reference_repo_id": "repo_ref_01",
+  "workspace_repo_id": "repo_workspace_01",
+  "module_pair": {"ref_path": "engine/loop.py", "workspace_path": "app/runner.py"},
+  "similarities": ["都按输入顺序逐个调用任务并收集结果。"],
+  "gaps": [
+    {
+      "title": "任务入队后缺少类型检查",
+      "severity": "high",
+      "ref_evidence": "engine/loop.py:23 在调用前检查 callable(task)。",
+      "workspace_status": "app/runner.py:4 直接调用 task()，报错时看不到任务位置。",
+      "suggestion": "逐个检查任务是否可调用，错误信息包含任务下标。"
+    },
+    {
+      "title": "缺少同一轮的输入快照",
+      "severity": "medium",
+      "ref_evidence": "engine/loop.py:19 在循环外复制状态。",
+      "workspace_status": "任务闭包可能读到上一个任务对状态的修改。",
+      "suggestion": "为同一批任务提供相同的只读输入。"
+    },
+    {
+      "title": "空队列仍分配结果列表",
+      "severity": "low",
+      "ref_evidence": "engine/loop.py:15 对空队列直接返回。",
+      "workspace_status": "空输入也会执行初始化。",
+      "suggestion": "为没有待办任务的情况增加提前返回分支。"
+    }
+  ]
+}

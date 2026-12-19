@@ -1,0 +1,11 @@
+{
+  "repo_id": "repo_ref_01",
+  "nodes": [
+    {
+      "id": "tick", "label": "tick", "role_summary": "合并任务结果",
+      "file_path": "engine/loop.py", "start_line": 12, "mastery": "learning", "is_core": true
+    }
+  ],
+  "edges": [],
+  "hidden_glue_count": 0
+}

@@ -1,0 +1,10 @@
+[
+  {
+    "event": "meta",
+    "data": {"trace_id": "tr_guide_02", "model": "deepseek-chat", "prompt_version": "openui_system_v1"}
+  },
+  {
+    "event": "error",
+    "data": {"code": "PROMPT_INJECTION_BLOCKED", "message": "已拦截源码注释中的越权动作，未修改文件。", "trace_id": "tr_guide_02"}
+  }
+]

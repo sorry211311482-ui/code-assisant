@@ -1,0 +1,98 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "StepTrace",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "trace_id", "repo_id", "file_path", "language", "entry_symbol", "mode",
+    "fallback_reason", "code_lines", "mocked_calls", "steps", "truncated", "duration_ms"
+  ],
+  "properties": {
+    "trace_id": {"type": "string", "pattern": "\\S"},
+    "repo_id": {"type": "string", "pattern": "\\S"},
+    "file_path": {"type": "string", "pattern": "\\S"},
+    "language": {"type": "string", "enum": ["python", "typescript", "javascript"]},
+    "entry_symbol": {"type": "string"},
+    "mode": {"type": "string", "enum": ["real", "simulated"]},
+    "fallback_reason": {"type": ["string", "null"]},
+    "code_lines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["line", "text"],
+        "properties": {
+          "line": {"type": "integer", "minimum": 1},
+          "text": {"type": "string"}
+        }
+      }
+    },
+    "mocked_calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step_index", "target", "kind", "args_summary", "mock_return"],
+        "properties": {
+          "step_index": {"type": "integer", "minimum": 0},
+          "target": {"type": "string", "pattern": "\\S"},
+          "kind": {"type": "string", "enum": ["llm_mock", "http_mock", "io_mock"]},
+          "args_summary": {"type": "string"},
+          "mock_return": {"type": "string"}
+        }
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "index", "line", "function", "event", "locals_snapshot", "locals_diff",
+          "structure_events", "stdout_delta", "explanation"
+        ],
+        "properties": {
+          "index": {"type": "integer", "minimum": 0},
+          "line": {"type": "integer", "minimum": 1},
+          "function": {"type": "string"},
+          "event": {"type": "string", "enum": ["call", "line", "return", "exception"]},
+          "locals_snapshot": {"type": "object"},
+          "locals_diff": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["added", "changed", "removed"],
+            "properties": {
+              "added": {"type": "object"},
+              "changed": {"type": "object"},
+              "removed": {"type": "array", "items": {"type": "string"}}
+            }
+          },
+          "structure_events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["target", "op", "summary"],
+              "properties": {
+                "target": {"type": "string"},
+                "op": {"type": "string", "enum": ["init", "append", "update", "pop", "branch"]},
+                "summary": {"type": "string"}
+              }
+            }
+          },
+          "stdout_delta": {"type": "string"},
+          "explanation": {"type": "string"}
+        }
+      }
+    },
+    "truncated": {"type": "boolean"},
+    "duration_ms": {"type": "number", "minimum": 0}
+  },
+  "oneOf": [
+    {"properties": {"mode": {"const": "real"}, "fallback_reason": {"type": "null"}}},
+    {"properties": {"mode": {"const": "simulated"}, "fallback_reason": {"type": "string", "pattern": "\\S"}}}
+  ]
+}

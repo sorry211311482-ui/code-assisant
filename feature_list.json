@@ -16,7 +16,7 @@
       "运行契约校验脚本确认所有样例 Fixture 与 docs/spec.md 字段定义 100% 一致",
       "确认前后端均可直接引用 contracts/ 样例进行离线 Mock 开发"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F02",

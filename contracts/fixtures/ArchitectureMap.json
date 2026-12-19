@@ -1,0 +1,22 @@
+{
+  "repo_id": "repo_ref_01",
+  "nodes": [
+    {
+      "id": "run", "label": "run", "role_summary": "根据输入组装首批任务",
+      "file_path": "engine/main.py", "start_line": 7, "mastery": "mastered", "is_core": true
+    },
+    {
+      "id": "tick", "label": "tick", "role_summary": "冻结本轮任务，等本轮结束再合并结果",
+      "file_path": "engine/loop.py", "start_line": 12, "mastery": "confused", "is_core": true
+    },
+    {
+      "id": "run_one", "label": "run_one", "role_summary": "执行单个任务并收集模型回复",
+      "file_path": "engine/worker.py", "start_line": 3, "mastery": "unread", "is_core": true
+    }
+  ],
+  "edges": [
+    {"from_id": "run", "to_id": "tick", "relation": "calls"},
+    {"from_id": "tick", "to_id": "run_one", "relation": "dispatches"}
+  ],
+  "hidden_glue_count": 4
+}

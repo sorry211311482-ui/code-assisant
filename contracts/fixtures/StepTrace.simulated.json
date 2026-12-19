@@ -1,0 +1,63 @@
+{
+  "trace_id": "st_typescript_02",
+  "repo_id": "repo_workspace_01",
+  "file_path": "app/resume.ts",
+  "language": "typescript",
+  "entry_symbol": "resume",
+  "mode": "simulated",
+  "fallback_reason": "沙箱缺少项目使用的原生数据库驱动，下面按一条示例记录推演。",
+  "code_lines": [
+    {"line": 10, "text": "async function resume(id: number) {"},
+    {"line": 11, "text": "  const rows = await db.load(id);"},
+    {"line": 12, "text": "  const ready = rows.filter(row => row.ready);"},
+    {"line": 13, "text": "  const count = ready.length;"},
+    {"line": 14, "text": "  console.log(count);"},
+    {"line": 15, "text": "  return count;"},
+    {"line": 16, "text": "}"}
+  ],
+  "mocked_calls": [
+    {"step_index": 1, "target": "db.load", "kind": "io_mock", "args_summary": "id=7", "mock_return": "[{\"ready\":true}]"}
+  ],
+  "steps": [
+    {
+      "index": 0, "line": 10, "function": "resume", "event": "call",
+      "locals_snapshot": {"id": 7},
+      "locals_diff": {"added": {"id": 7}, "changed": {}, "removed": []},
+      "structure_events": [], "stdout_delta": "", "explanation": "假定恢复第 7 批任务。"
+    },
+    {
+      "index": 1, "line": 11, "function": "resume", "event": "line",
+      "locals_snapshot": {"id": 7, "rows": [{"ready": true}]},
+      "locals_diff": {"added": {"rows": [{"ready": true}]}, "changed": {}, "removed": []},
+      "structure_events": [{"target": "rows", "op": "init", "summary": "使用一条示例记录"}],
+      "stdout_delta": "", "explanation": "假设数据库返回一条就绪任务。"
+    },
+    {
+      "index": 2, "line": 12, "function": "resume", "event": "line",
+      "locals_snapshot": {"id": 7, "rows": [{"ready": true}], "ready": [{"ready": true}]},
+      "locals_diff": {"added": {"ready": [{"ready": true}]}, "changed": {}, "removed": []},
+      "structure_events": [{"target": "ready", "op": "init", "summary": "生成过滤后的新列表"}],
+      "stdout_delta": "", "explanation": "这条任务通过筛选。"
+    },
+    {
+      "index": 3, "line": 13, "function": "resume", "event": "line",
+      "locals_snapshot": {"id": 7, "rows": [{"ready": true}], "ready": [{"ready": true}], "count": 1},
+      "locals_diff": {"added": {"count": 1}, "changed": {}, "removed": []},
+      "structure_events": [], "stdout_delta": "", "explanation": "就绪任务数为 1。"
+    },
+    {
+      "index": 4, "line": 14, "function": "resume", "event": "line",
+      "locals_snapshot": {"id": 7, "rows": [{"ready": true}], "ready": [{"ready": true}], "count": 1},
+      "locals_diff": {"added": {}, "changed": {}, "removed": []},
+      "structure_events": [], "stdout_delta": "1\n", "explanation": "预计控制台输出数量。"
+    },
+    {
+      "index": 5, "line": 15, "function": "resume", "event": "return",
+      "locals_snapshot": {"id": 7, "rows": [{"ready": true}], "ready": [{"ready": true}], "count": 1},
+      "locals_diff": {"added": {}, "changed": {}, "removed": []},
+      "structure_events": [], "stdout_delta": "", "explanation": "调用方预计拿到数量 1。"
+    }
+  ],
+  "truncated": false,
+  "duration_ms": 0
+}
