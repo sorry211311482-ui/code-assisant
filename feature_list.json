@@ -407,7 +407,7 @@
       "加载 mode=simulated 样例，断言顶部醒目展示琥珀色「模拟推演（非真实运行）」横幅与 fallback_reason 文本",
       "验证键盘 ← / → / Space 快捷键控制步进与播放正常响应"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F22",
