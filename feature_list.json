@@ -238,7 +238,7 @@
       "对依赖外部数据库或缺失原生包的不可单跑片段调用同一接口，断言自动降级为 mode=simulated 且 fallback_reason 非空、所有步骤行号合法",
       "验证沙箱安全策略违规不会静默伪装成成功执行"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F13",
