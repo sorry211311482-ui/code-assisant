@@ -92,7 +92,7 @@
       "断言输出严格符合 ArchitectureMap Schema，所有节点的 file_path 与 start_line 真实存在",
       "断言空 __init__.py、构建/格式化配置等胶水文件计入 hidden_glue_count 且不占据核心主链路节点"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F06",
