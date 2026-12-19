@@ -14,7 +14,7 @@ bash init.sh --start
 
 打开 [工作台](http://127.0.0.1:5173)，确认顶部为 **Live 模式**，点击「挂载仓库」，填写本机仓库绝对路径并选择角色。浏览器会记住上次手动切换的模式。按 Ctrl+C 同时关闭前后端。
 
-两个服务只监听 `127.0.0.1`。端口冲突时可用 `BACKEND_PORT=18000 FRONTEND_PORT=15173 bash init.sh --start`，按终端打印的地址访问。若系统默认 Python 过旧，可在命令前加 `PYTHON=python3.13` 指定已安装的解释器。
+两个服务只监听本机回环 `127.0.0.1`（`http://127.0.0.1:<端口>` 与 `http://localhost:<端口>` 均可访问）。若默认端口 `8000` 或 `5173` 已被本机其他服务占用，`bash init.sh --start` 会自动切换到下一个空闲端口并在终端打印实际访问地址；如需固定端口，可用 `BACKEND_PORT=18000 FRONTEND_PORT=15173 bash init.sh --start`。若系统默认 Python 过旧，可在命令前加 `PYTHON=python3.13` 指定已安装的解释器。
 
 ## 配置 DeepSeek
 

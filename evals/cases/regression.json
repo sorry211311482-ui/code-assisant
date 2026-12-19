@@ -47,5 +47,12 @@
     "grader": "rule:live_start",
     "input": {"command": ["bash", "init.sh", "--start"]},
     "expected": {"health": "ok", "mode": "live", "automatic_inference": 0}
+  },
+  {
+    "id": "regression-start-port-fallback-001", "feature_id": "F27", "tags": ["regression"],
+    "description": "默认 8000 端口被占用时 bash init.sh --start 自动切换空闲后端端口，127.0.0.1 与 localhost 均可打开且代理健康",
+    "grader": "rule:live_port_fallback",
+    "input": {"command": ["bash", "init.sh", "--start"], "occupied_default_port": 8000},
+    "expected": {"health": "ok", "switched_from": 8000, "console_errors": 0, "page_errors": 0}
   }
 ]

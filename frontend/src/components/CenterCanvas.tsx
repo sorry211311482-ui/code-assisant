@@ -364,7 +364,9 @@ export function CenterCanvas({
                     </>
                   ) : (
                     <div style={{ color: "var(--text-muted)", fontSize: 12 }}>
-                      正在加载骨架地图...
+                      {activeRepo
+                        ? "正在加载骨架地图..."
+                        : "请先在顶部工具栏点击「挂载」添加本地仓库，即可生成骨架主链路地图。"}
                     </div>
                   )}
                 </div>
