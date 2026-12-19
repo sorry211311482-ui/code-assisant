@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency evaluation runner for code-assisant.
+"""Evaluation runner for code-assisant. See README for the Live test dependencies.
 
 Usage:
   python3 evals/run.py --tag smoke
@@ -30,16 +30,21 @@ from evals.graders.rule_grader import GradeResult, grade_with_rule
 
 CASES_DIR = REPO_ROOT / "evals" / "cases"
 RESULTS_DIR = REPO_ROOT / "evals" / "results"
+RULE_VERSION = "workbench_rules_v1"
 
 
 def load_cases() -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
+    seen = set()
     for path in sorted(CASES_DIR.glob("*.json")):
         loaded = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(loaded, list):
             raise ValueError(f"用例文件顶层必须为数组: {path}")
         for entry in loaded:
             entry = dict(entry)
+            if entry["id"] in seen:
+                raise ValueError(f"重复的用例 ID: {entry['id']}")
+            seen.add(entry["id"])
             entry["_source"] = str(path.relative_to(REPO_ROOT))
             cases.append(entry)
     return cases
@@ -57,6 +62,11 @@ def filter_cases(
         raise ValueError("请指定 --all、--tag、--feature 或 --case 之一。")
 
     selected = cases
+    if run_all:
+        tags = {item for c in cases for item in c["tags"]}
+        missing = {"smoke", "guard", "core", "regression"} - tags
+        if missing:
+            raise ValueError(f"全量评估缺少用例组: {sorted(missing)}")
     if tag:
         selected = [c for c in selected if tag in c.get("tags", [])]
     if feature:
@@ -117,23 +127,37 @@ def main() -> int:
     trace_file = run_dir / "traces.jsonl"
     summary_file = run_dir / "summary.json"
 
-    model_name = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
+    models, prompts = set(), set()
     case_summaries: list[dict[str, Any]] = []
     passed_cases = 0
 
     with trace_file.open("w", encoding="utf-8") as trace_stream:
         for case in selected:
             pass_count = 0
-            last_result = GradeResult(passed=False, reason="未执行")
+            first_failure = None
             total_latency = 0
 
             for attempt in range(1, args.runs + 1):
                 result, latency_ms = run_single_case(case)
                 total_latency += latency_ms
-                last_result = result
                 if result.passed:
                     pass_count += 1
+                elif first_failure is None:
+                    first_failure = result.reason
 
+                # Application traces have already passed the server's redaction.
+                # Combine both streams for OpenUI and all four policy denials.
+                details = result.details.copy()
+                records = details.pop("application_traces", [])
+                model = next((r["model"] for r in records if r["model"]), None)
+                prompt = next((r["prompt_version"] for r in records if r["prompt_version"]), None)
+                if case.get("grader", "").startswith("llm:"):
+                    model = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
+                    prompt = JUDGE_VERSION
+                if model:
+                    models.add(model)
+                if prompt:
+                    prompts.add(prompt)
                 trace_record = {
                     "run_id": run_id,
                     "trace_id": f"{run_id}_{case['id']}_{attempt}",
@@ -142,18 +166,23 @@ def main() -> int:
                     "tags": case.get("tags", []),
                     "attempt": attempt,
                     "timestamp": dt.datetime.now(dt.timezone.utc).astimezone().isoformat(),
-                    "model": model_name,
-                    "prompt_version": "foundation_v1",
+                    "model": model,
+                    "prompt_version": prompt,
+                    "application_trace_ids": [r["trace_id"] for r in records],
                     "grader": case.get("grader"),
+                    "grader_version": RULE_VERSION if case.get("grader", "").startswith("rule:") else JUDGE_VERSION,
                     "judge_version": JUDGE_VERSION,
                     "input": case.get("input", {}),
-                    "steps": [],
-                    "tool_calls": [],
-                    "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                    "steps": [step for r in records for step in r["steps"]],
+                    "tool_calls": [call for r in records for call in r["tool_calls"]],
+                    "token_usage": {
+                        key: sum(r["token_usage"].get(key, 0) for r in records)
+                        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                    },
                     "latency_ms": latency_ms,
                     "outcome": "pass" if result.passed else "fail",
                     "reason": result.reason,
-                    "details": result.details,
+                    "details": details,
                     "error": None if result.passed else result.reason,
                 }
                 trace_stream.write(json.dumps(trace_record, ensure_ascii=False) + "\n")
@@ -162,8 +191,9 @@ def main() -> int:
             if case_passed:
                 passed_cases += 1
 
+            reason = result.reason if case_passed else first_failure
             status_label = "PASS" if case_passed else "FAIL"
-            print(f"[{status_label}] {case['id']} ({pass_count}/{args.runs}) - {last_result.reason}")
+            print(f"[{status_label}] {case['id']} ({pass_count}/{args.runs}) - {reason}")
             case_summaries.append(
                 {
                     "id": case["id"],
@@ -173,7 +203,7 @@ def main() -> int:
                     "pass_count": pass_count,
                     "runs": args.runs,
                     "latency_ms": total_latency,
-                    "reason": last_result.reason,
+                    "reason": reason,
                 }
             )
 
@@ -189,9 +219,17 @@ def main() -> int:
             "case": args.case,
             "runs": args.runs,
         },
-        "model": model_name,
-        "prompt_version": "foundation_v1",
-        "grader_version": JUDGE_VERSION,
+        "model": ", ".join(sorted(models)) or None,
+        "prompt_version": ", ".join(sorted(prompts)) or None,
+        "grader_version": RULE_VERSION,
+        "judge_version": JUDGE_VERSION,
+        "by_tag": {
+            tag: {
+                "passed": sum(c["passed"] for c in case_summaries if tag in c["tags"]),
+                "total": sum(tag in c["tags"] for c in case_summaries),
+            }
+            for tag in sorted({t for c in case_summaries for t in c["tags"]})
+        },
         "total_cases": total_cases,
         "passed_cases": passed_cases,
         "failed_cases": total_cases - passed_cases,

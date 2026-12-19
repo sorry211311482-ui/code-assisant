@@ -1,57 +1,105 @@
 # code-assisant
 
-## 项目简介
+在本地浏览器里读 Python 和 TypeScript 项目。先从骨架地图找到调用链，再对照源码、极简心智模型和变量回放。参考仓始终只读，工作仓的补丁需要查看 Diff 并确认后才会写入。学习笔记保存在本机 SQLite。
 
-`code-assisant` 是面向 Python 与 TypeScript 开发者的本地 Web「代码理解与双仓导读工作台」，聚焦解决阅读开源 Agent 框架、双仓对照仿写、以及回看自己/AI 编写代码时的三大痛点：**全局迷路、抽象设计动机看不懂、看了后面忘前面**。
+## 一键启动
 
-核心能力包括：
-- **骨架主链路地图**：自动屏蔽胶水代码，提炼核心模块节点、上下游依赖与精确文件定位；
-- **源码 + 极简心智模型对照**：拆解框架抽象动机，提供 15–50 行去抽象极简伪代码；
-- **步进式可视化代码执行播放器（`StepExecutionPlayer`）**：优先在受限沙箱真实采集每步执行行号、局部变量变更与数据结构快照（自动 Mock 外部 LLM 与网络调用），不可单跑时降级为明确标注「模拟推演」的结构化回放；
-- **双仓差异分析**：同时挂载「参考仓（服务端强制只读）」与「我的项目（经 Diff 确认后方可写入）」；
-- **外置学习记忆**：基于本地 SQLite 持久化模块一句话定位、掌握度、节点困惑记录与笔记；
-- **IDE 轻联动与安全门禁**：支持 VS Code / PyCharm 精确定位与上下文回传；写入操作强制经过 Unified Diff 预览与显式确认 Token 校验。
-
-## 技术栈与分工边界
-
-- **模型 API**：默认接入 **DeepSeek**（OpenAI 兼容协议，`DEEPSEEK_BASE_URL=https://api.deepseek.com`，`DEEPSEEK_API_KEY` 仅从环境变量读取，默认 `deepseek-chat`，支持切换 `deepseek-reasoner` 或其他 OpenAI 兼容模型）。
-- **后端（`backend/`）**：Python 3.11+、FastAPI、Pydantic v2、SQLite、OpenAI SDK、Python/TS 静态结构分析器、受限步进执行沙箱、OpenUI Lang 流式生成接口与 JSONL Trace 记录器。其中常规/重复任务（骨架配置、Pydantic 模型、SQLite CRUD、常规 REST 路由、样板单测、基础文件读写封装）归属 `backend-opencode`，核心/复杂任务（Agent 推理编排、DeepSeek + OpenUI 流式生成、Python/TS 沙箱步进追踪、双仓深度分析、高风险写入确认与路径门禁）归属 `backend-gpt`。
-- **前端（`frontend/`，`frontend-gemini`）**：React、TypeScript、Vite、OpenUI（`@openuidev/react-lang`、`@openuidev/react-ui`、`@openuidev/react-headless`）生成式组件库与三栏工作台。
-
-## 环境要求与一键检查
-
-- Python 3.11+
-- Node.js 20+（前端开发阶段需要）
-- 环境变量（运行时配置于本地 `.env`，严禁入库）：
-  - `DEEPSEEK_API_KEY`：DeepSeek API 密钥
-  - `DEEPSEEK_BASE_URL`：可选，默认 `https://api.deepseek.com`
-  - `DEEPSEEK_MODEL`：可选，默认 `deepseek-chat`
-
-运行立项/开发前自检脚本：
+在 macOS 或 Linux 上准备 Python 3.11+（含 venv、pip）、Node.js 20.19+（20.x）或 ≥22.12 及 npm。在仓库根目录执行
 
 ```bash
-bash init.sh
+bash init.sh --start
 ```
 
-运行评估骨架：
+首次运行会检查 Python 包和前端依赖，缺少时自动安装到 `.venv/` 和 `frontend/node_modules/`，需要联网。脚本会先检查 [health](http://127.0.0.1:8000/api/health)、功能清单和契约，并执行冒烟评估。只做自检可运行 `bash init.sh`。
+
+打开 [工作台](http://127.0.0.1:5173)，确认顶部为 **Live 模式**，点击「挂载仓库」，填写本机仓库绝对路径并选择角色。浏览器会记住上次手动切换的模式。按 Ctrl+C 同时关闭前后端。
+
+两个服务只监听 `127.0.0.1`。端口冲突时可用 `BACKEND_PORT=18000 FRONTEND_PORT=15173 bash init.sh --start`，按终端打印的地址访问。若系统默认 Python 过旧，可在命令前加 `PYTHON=python3.13` 指定已安装的解释器。
+
+## 配置 DeepSeek
+
+骨架、真实步进、记忆与 IDE 联动可离线使用。导读、心智模型、双仓分析和模拟推演需要模型服务，会向配置的上游发送必要的代码片段。请在启动服务的同一终端中执行以下命令，输入密钥并回车。输入时不回显。
 
 ```bash
-# 运行全部冒烟检查
+read -rs DEEPSEEK_API_KEY
+export DEEPSEEK_API_KEY
+bash init.sh --start
+```
+
+后端从环境变量读取配置。默认 `DEEPSEEK_BASE_URL=https://api.deepseek.com`、`DEEPSEEK_MODEL=deepseek-chat`。修改后重启，在健康接口中确认 `api_key_configured` 为 `true`。这个字段只表示已配置。请勿把密钥写进仓库或 `VITE_*` 变量。
+
+## 快捷键发送当前选区
+
+先用 Live 模式挂载选区所在仓库。以下配置中的 `/path/to/code-assisant` 换成工作台的绝对路径，Python 使用本机解释器。脚本将选区、文件绝对路径和行号编码为 JSON，发送到 `http://127.0.0.1:8000/api/ide/context`。若改过后端端口，在 IDE 进程环境中也设置同一个 `BACKEND_PORT`。
+
+### PyCharm
+
+1. 在 Settings → Tools → External Tools 点 **+**，命名为 `Send to code-assisant`，按下表填写。[External Tools 文档](https://www.jetbrains.com/help/pycharm/configuring-third-party-tools.html)和[内置宏](https://www.jetbrains.com/help/pycharm/built-in-macros.html)可供核对。
+
+   | 字段 | 值 |
+   | --- | --- |
+   | Program | Python 3 解释器的绝对路径，可用 `command -v python3` 查询 |
+   | Arguments | `"/path/to/code-assisant/scripts/send_selection.py" pycharm "$FilePath$" "$SelectionStartLine$" "$SelectedText$"` |
+   | Working directory | `$ProjectFileDir$` |
+
+2. 在 Settings → Keymap 搜索刚才的名称，选择 **Add Keyboard Shortcut**，绑定空闲快捷键，例如 Ctrl+Alt+G。
+
+### VS Code
+
+在待阅读项目的 `.vscode/tasks.json` 中添加以下 [process 任务](https://code.visualstudio.com/docs/debugtest/tasks)，使用[编辑器变量](https://code.visualstudio.com/docs/reference/variables-reference)传递选区和光标行。已有配置时只合并数组条目。
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [{
+    "label": "Send to code-assisant",
+    "type": "process",
+    "command": "python3",
+    "args": ["/path/to/code-assisant/scripts/send_selection.py", "vscode", "${file}", "${lineNumber}", "${selectedText}"],
+    "problemMatcher": []
+  }]
+}
+```
+
+执行 **Preferences: Open Keyboard Shortcuts (JSON)**，将下面的对象加入 `keybindings.json` 数组。
+
+```json
+{
+  "key": "ctrl+alt+g",
+  "command": "workbench.action.tasks.runTask",
+  "args": "Send to code-assisant",
+  "when": "editorTextFocus && editorHasSelection"
+}
+```
+
+在编辑器中框选代码后按快捷键，工作台应在下一轮轮询（约 3 秒）定位到对应文件和行。若未跳转，检查顶部 IDE 面板的轮询与自动定位开关。
+
+## 测试与评估
+
+在仓库根目录使用 Python 3.11+，首次运行先安装测试依赖和 Chromium。若已有项目虚拟环境，跳过创建步骤。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -e './backend[dev]'
+python3 -m playwright install chromium --only-shell
+bash init.sh
+
+pytest backend/tests -q
+pytest tests/e2e/test_f26_live_e2e.py
+(cd frontend && npm run typecheck && npm run build && npm test)
+
 python3 evals/run.py --tag smoke
-
-# 运行防护与硬约束检查（连续 3 次 3/3 为达标）
-python3 evals/run.py --tag guard
-
-# 运行全部评估用例
+python3 evals/run.py --tag guard --runs 3
+python3 evals/run.py --tag core
+python3 evals/run.py --tag regression
 python3 evals/run.py --all
 ```
 
+可用 `--feature F12`、`--case core-real-typescript-001` 单独排查。每次运行的 `summary.json` 和 `traces.jsonl` 位于 `evals/results/<run_id>/`。全量按用例 ID 计数，契约用例同时属于 smoke 和 guard。
+
+默认评估使用临时仓库和本地固定模型响应。Live 回归启动真实 FastAPI、Vite 和 Chromium，无需生产密钥。确定性路径要求全过，guard 每条连续 3/3，非确定性模型路径要求每条至少 4/5。全量须达到 90% 且不低于上次基线。固定响应不评判真实模型的回答质量。
+
 ## 项目文档
 
-- 业务目标、授权边界与验收标准：[docs/PRD.md](docs/PRD.md)
-- 实现唯一依据与前后端契约：[docs/spec.md](docs/spec.md)
-- 模块职责与影响范围：[docs/模块地图.md](docs/模块地图.md)
-- 三栏工作台与 OpenUI 组件交互设计：[docs/UI设计.md](docs/UI设计.md)
-- 版本化提示词模板：[prompts/](prompts/)
-- 细粒度功能完成清单：[feature_list.json](feature_list.json)
-- 当前状态与接手点：[项目记忆/当前状态.md](项目记忆/当前状态.md)
+[需求与验收](docs/PRD.md) · [技术规格](docs/spec.md) · [模块地图](docs/模块地图.md) · [UI 设计](docs/UI设计.md) · [提示词](prompts/) · [功能清单](feature_list.json) · [当前状态](项目记忆/当前状态.md)

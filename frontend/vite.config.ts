@@ -6,6 +6,8 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_API_PROXY_TARGET || env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
   return {
+    // Separate temporary Live test caches also isolate Vite's per-project command lock.
+    cacheDir: process.env.CODE_ASSISANT_VITE_CACHE_DIR,
     plugins: [react()],
     server: {
       host: "127.0.0.1",

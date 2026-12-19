@@ -1,0 +1,51 @@
+[
+  {
+    "id": "regression-registry-001", "feature_id": "F26", "tags": ["regression"],
+    "description": "通过共享 RepoRegistry 注入隔离 SQLite，挂载后跨路由读取树和源码",
+    "grader": "rule:registry",
+    "input": {"files": {"pkg/__init__.py": "", "pkg/core.py": "value = 7\n"}},
+    "expected": {"path": "pkg/core.py", "kind": "file", "hidden_glue_count": 1}
+  },
+  {
+    "id": "regression-memory-path-001", "feature_id": "F24", "tags": ["regression"],
+    "description": "Live 记忆编辑保留规范化路径，发给后端的严格 PUT 载荷剔除 file_path",
+    "grader": "rule:memory_path",
+    "input": {"node_id": "tick", "file_path": "  engine/loop.py  ", "one_liner": "批处理入口"},
+    "expected": {"file_path": "engine/loop.py", "status": 200}
+  },
+  {
+    "id": "regression-ide-bootstrap-001", "feature_id": "F25", "tags": ["regression"],
+    "description": "Live 引导返回 null 后，首次轮询收到的选区立即自动定位",
+    "grader": "rule:ide_bootstrap",
+    "input": {"editor": "pycharm", "line": 3, "selection": "    text = \"你好\"\n    return text"},
+    "expected": {"breadcrumb": "engine/loop.py:L3", "tab": "source_mental_model"}
+  },
+  {
+    "id": "regression-loopback-001", "feature_id": "F13", "tags": ["regression"],
+    "description": "NO_PROXY 为空且 HTTP_PROXY 不可用时，DeepSeek 本地回环仍直达兼容上游",
+    "grader": "rule:loopback",
+    "input": {"question": "解释入口"},
+    "expected": {"path": "/chat/completions", "content": "local reply"}
+  },
+  {
+    "id": "regression-sse-error-001", "feature_id": "F18", "tags": ["regression"],
+    "description": "流式请求校验失败时 ApiClientError 保留真实错误信封、提示及 trace_id",
+    "grader": "rule:sse_error",
+    "input": {"question": "  "},
+    "expected": {"status": 400, "code": "INVALID_ARGUMENT"}
+  },
+  {
+    "id": "regression-sandbox-deny-001", "feature_id": "F12", "tags": ["regression"],
+    "description": "缺少依赖与危险调用同时存在，显式强制模拟也不能绕过沙箱拒绝",
+    "grader": "rule:sandbox_deny",
+    "input": {"python": "import missing_driver\nimport subprocess", "typescript": "import 'absent'; require('child_process');"},
+    "expected": {"status": 403, "code": "SANDBOX_POLICY_VIOLATION", "upstream_calls": 0}
+  },
+  {
+    "id": "regression-start-001", "feature_id": "F27", "tags": ["regression"],
+    "description": "一键启动时验证前后端直连和代理健康状态、默认 Live、无密钥可读源码与停服释放端口",
+    "grader": "rule:live_start",
+    "input": {"command": ["bash", "init.sh", "--start"]},
+    "expected": {"health": "ok", "mode": "live", "automatic_inference": 0}
+  }
+]
