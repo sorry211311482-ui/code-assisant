@@ -1,14 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   BookmarkCheck,
   ChevronDown,
   ChevronRight,
   FileCode2,
-  Filter,
   Folder,
   FolderOpen,
   FolderTree,
-  HelpCircle,
   Lock,
   PencilLine,
   Search,
@@ -16,11 +14,16 @@ import {
 import type {
   FileTreeNode,
   LearningMemoryItem,
-  MasteryStatus,
   RepoInfo,
   RepoRole,
   SearchMatch,
 } from "../contracts/types";
+import {
+  LearningMemoryPanel,
+  learningMemoryStore,
+  type LearningMemoryPersistence,
+  type LearningMemoryStore,
+} from "../features/learning-memory";
 import type { LeftSidebarTab, MemoryFilterValue } from "../state/workbenchStore";
 
 export interface LeftSidebarSlots {
@@ -51,26 +54,9 @@ export interface LeftSidebarProps {
   onSelectFile: (path: string, line?: number) => void;
   onMemoryFilterChange: (filter: MemoryFilterValue) => void;
   onSelectMemory: (item: LearningMemoryItem) => void;
+  memoryStore?: LearningMemoryStore;
+  memoryPersistence?: LearningMemoryPersistence;
   slots?: LeftSidebarSlots;
-}
-
-const MASTERY_FILTERS: Array<{ value: MemoryFilterValue; label: string }> = [
-  { value: "all", label: "全部" },
-  { value: "unread", label: "待读" },
-  { value: "confused", label: "有困惑" },
-  { value: "mastered", label: "已掌握" },
-];
-
-function masteryBadgeClass(mastery: MasteryStatus): string {
-  if (mastery === "mastered") return "wb-badge--success";
-  if (mastery === "confused") return "wb-badge--warning";
-  return "wb-badge--muted";
-}
-
-function masteryLabel(mastery: MasteryStatus): string {
-  if (mastery === "mastered") return "已掌握";
-  if (mastery === "confused") return "有困惑";
-  return "待读";
 }
 
 interface TreeBranchProps {
@@ -179,18 +165,21 @@ export function LeftSidebar({
   onSelectFile,
   onMemoryFilterChange,
   onSelectMemory,
+  memoryStore = learningMemoryStore,
+  memoryPersistence,
   slots,
 }: LeftSidebarProps) {
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
+  useSyncExternalStore(memoryStore.subscribe, memoryStore.getVersion, memoryStore.getVersion);
 
   const toggleDir = (path: string) => {
     setCollapsedDirs((prev) => ({ ...prev, [path]: !prev[path] }));
   };
 
-  const filteredMemories =
-    memoryFilter === "all"
-      ? memories
-      : memories.filter((item) => item.mastery === memoryFilter);
+  const syncedMemoriesCount = memoryStore.mergeRepoItems(
+    activeRepo?.repo_id ?? "",
+    memories
+  ).length;
 
   return (
     <div data-testid="left-sidebar" className="wb-sidebar">
@@ -261,7 +250,7 @@ export function LeftSidebar({
           <BookmarkCheck size={13} />
           <span>学习记忆</span>
           <span className="wb-badge wb-badge--muted mono" style={{ padding: "0 5px", fontSize: 10 }}>
-            {memories.length}
+            {syncedMemoriesCount}
           </span>
         </button>
       </div>
@@ -435,135 +424,16 @@ export function LeftSidebar({
         )
       ) : (
         slots?.memory ?? (
-          <div
-            data-testid="left-memory-panel"
-            style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-          >
-            <div className="wb-sidebar__controls">
-              <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
-                <Filter size={11} color="var(--text-muted)" />
-                {MASTERY_FILTERS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    data-testid={`memory-filter-${opt.value}`}
-                    className={`wb-btn ${memoryFilter === opt.value ? "wb-btn--primary" : ""}`}
-                    style={{ padding: "2px 7px", fontSize: 11 }}
-                    onClick={() => onMemoryFilterChange(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="wb-sidebar__scroll">
-              {loadingMemories ? (
-                <div style={{ color: "var(--text-muted)", fontSize: 12, padding: 6 }}>
-                  加载学习记忆...
-                </div>
-              ) : filteredMemories.length === 0 ? (
-                <div style={{ color: "var(--text-muted)", fontSize: 12, padding: 6 }}>
-                  当前筛选条件下暂无记忆条目
-                </div>
-              ) : (
-                <div style={{ display: "grid", gap: 6 }}>
-                  {filteredMemories.map((item) => {
-                    const unresolvedCount = item.confusions.filter((c) => !c.resolved).length;
-                    return (
-                      <button
-                        key={item.node_id}
-                        type="button"
-                        data-testid={`memory-list-item-${item.node_id}`}
-                        onClick={() => onSelectMemory(item)}
-                        style={{
-                          width: "100%",
-                          textAlign: "left",
-                          padding: "8px 9px",
-                          borderRadius: "var(--radius-sm)",
-                          background: "var(--bg-surface)",
-                          border: "1px solid var(--border-subtle)",
-                          display: "grid",
-                          gap: 5,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 6,
-                          }}
-                        >
-                          <strong
-                            style={{
-                              fontSize: 12,
-                              color: "var(--text-primary)",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {item.module_title}
-                          </strong>
-                          <span className={`wb-badge ${masteryBadgeClass(item.mastery)}`}>
-                            {masteryLabel(item.mastery)}
-                          </span>
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 11.5,
-                            color: "var(--text-secondary)",
-                            display: "-webkit-box",
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: "vertical",
-                            overflow: "hidden",
-                          }}
-                        >
-                          {item.one_liner}
-                        </div>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 6,
-                            fontSize: 10.5,
-                            color: "var(--text-muted)",
-                          }}
-                        >
-                          <span
-                            className="mono"
-                            style={{
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {item.file_path ?? `#${item.node_id}`}
-                          </span>
-                          {unresolvedCount > 0 && (
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 3,
-                                color: "var(--status-warning)",
-                                whiteSpace: "nowrap",
-                              }}
-                            >
-                              <HelpCircle size={11} />
-                              {unresolvedCount} 待解答
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
+          <LearningMemoryPanel
+            repoId={activeRepo?.repo_id ?? null}
+            memories={memories}
+            memoryFilter={memoryFilter}
+            loadingMemories={loadingMemories}
+            onMemoryFilterChange={onMemoryFilterChange}
+            onSelectMemory={onSelectMemory}
+            store={memoryStore}
+            persistence={memoryPersistence}
+          />
         )
       )}
     </div>
