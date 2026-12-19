@@ -1,0 +1,84 @@
+/* ============================================================================
+ * code-assisant 工程深色工作台设计令牌
+ * 对齐 docs/UI设计.md：高密度、低视觉疲劳的 Dark Slate IDE + 架构白板主题
+ * ============================================================================ */
+
+:root,
+[data-theme="dark"] {
+  /* 基础画布与分层表面 */
+  --bg-canvas: #0b0f17;
+  --bg-panel: #111827;
+  --bg-surface: #161f30;
+  --bg-surface-hover: #1c273c;
+  --bg-code: #0d1320;
+  --bg-input: #0e1524;
+
+  /* 边框层次 */
+  --border-subtle: #1f2937;
+  --border-default: #293548;
+  --border-strong: #3b4b66;
+
+  /* 文字层次 */
+  --text-primary: #e5ecf6;
+  --text-secondary: #9fb0c8;
+  --text-muted: #6c7e99;
+  --text-inverse: #0b0f17;
+
+  /* 仓库角色语义色（docs/UI设计.md） */
+  --role-reference: #60a5fa;
+  --role-reference-bg: rgba(96, 165, 250, 0.14);
+  --role-reference-border: rgba(96, 165, 250, 0.36);
+
+  --role-workspace: #34d399;
+  --role-workspace-bg: rgba(52, 211, 153, 0.14);
+  --role-workspace-border: rgba(52, 211, 153, 0.36);
+
+  /* 学习掌握度语义色（docs/UI设计.md） */
+  --mastery-unread: #64748b;
+  --mastery-unread-bg: rgba(100, 116, 139, 0.16);
+  --mastery-confused: #f59e0b;
+  --mastery-confused-bg: rgba(245, 158, 11, 0.16);
+  --mastery-mastered: #10b981;
+  --mastery-mastered-bg: rgba(16, 185, 129, 0.16);
+
+  /* 警示、模拟推演与高风险确认色（docs/UI设计.md） */
+  --accent-primary: #38bdf8;
+  --accent-primary-bg: rgba(56, 189, 248, 0.14);
+  --status-success: #10b981;
+  --status-success-bg: rgba(16, 185, 129, 0.14);
+  --status-warning: #f59e0b;
+  --status-warning-bg: rgba(245, 158, 11, 0.16);
+  --status-warning-border: rgba(245, 158, 11, 0.45);
+  --status-danger: #ef4444;
+  --status-danger-bg: rgba(239, 68, 68, 0.16);
+  --status-danger-border: rgba(239, 68, 68, 0.45);
+
+  /* 代码 Diff 着色 */
+  --diff-add-bg: rgba(16, 185, 129, 0.14);
+  --diff-add-text: #6ee7b7;
+  --diff-del-bg: rgba(239, 68, 68, 0.14);
+  --diff-del-text: #fca5a5;
+  --diff-hunk-bg: rgba(96, 165, 250, 0.12);
+  --diff-hunk-text: #93c5fd;
+
+  /* 字体栈 */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, Menlo, Monaco,
+    Consolas, monospace;
+
+  /* 尺寸与圆角 */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --topbar-height: 52px;
+  --sidebar-left-width: 260px;
+  --sidebar-right-width: 400px;
+
+  /* 阴影 */
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-elevated: 0 10px 30px rgba(0, 0, 0, 0.45);
+
+  color-scheme: dark;
+}
