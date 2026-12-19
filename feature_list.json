@@ -442,7 +442,7 @@
       "验证点击取消不会调用落盘接口；点击确认发送 proposal_id、confirm_token 与 confirmed_by_user=true 并展示成功态",
       "模拟 CONFIRM_TOKEN_INVALID 与 FILE_CONFLICT 错误响应，断言界面展示清晰恢复指引按钮"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F24",
