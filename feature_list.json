@@ -153,7 +153,7 @@
       "发送未挂载或越界绝对路径，断言被 PathGuard 拒绝返回 403 PATH_OUT_OF_BOUNDS",
       "调用 GET /api/ide/jump 分别请求 editor=vscode 与 pycharm，断言返回正确的 URI 与 code -g / charm --line 命令"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F09",
