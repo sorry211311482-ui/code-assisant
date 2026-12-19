@@ -73,8 +73,10 @@ def _mount_root(path: Path | str) -> tuple[Path, str]:
 
 
 class RepoRegistry:
-    def __init__(self, db_path: Path | str = DEFAULT_DB):
-        self.db_path = Path(db_path)
+    def __init__(self, db_path: Path | str | None = None):
+        self.db_path = Path(
+            db_path or os.environ.get("CODE_ASSISANT_DB_PATH") or DEFAULT_DB
+        )
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.guard = PathGuard()
         with self._connect() as db:

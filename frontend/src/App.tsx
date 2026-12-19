@@ -17,6 +17,7 @@ import type {
   SseErrorEvent,
 } from "./contracts/types";
 import { WorkbenchLayout } from "./layout/WorkbenchLayout";
+import { learningMemoryStore } from "./features/learning-memory";
 import type { OpenUIAction } from "./openui";
 import {
   fileCacheKey,
@@ -46,6 +47,27 @@ function toErrorEnvelope(err: unknown, fallbackHint: string): ErrorEnvelope {
       trace_id: `tr_ui_${Date.now()}`,
     },
   };
+}
+
+function detectTraceLanguage(filePath: string): "python" | "typescript" | "javascript" {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(".ts") || lower.endsWith(".tsx")) return "typescript";
+  if (lower.endsWith(".js") || lower.endsWith(".jsx")) return "javascript";
+  return "python";
+}
+
+function buildIncrementalPatchContent(
+  targetPath: string,
+  suggestion: string,
+  existingContent?: string | null
+): string {
+  const commentPrefix = targetPath.toLowerCase().endsWith(".py") ? "#" : "//";
+  const noteLine = `${commentPrefix} [code-assisant patch] ${suggestion.trim()}`;
+  if (existingContent && existingContent.trim().length > 0) {
+    const normalized = existingContent.endsWith("\n") ? existingContent : `${existingContent}\n`;
+    return `${normalized}\n${noteLine}\n`;
+  }
+  return `${noteLine}\n`;
 }
 
 function findFirstFilePath(nodes: FileTreeNode[]): string | null {
@@ -130,6 +152,8 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [bootstrapError, setBootstrapError] = useState<ErrorEnvelope | null>(null);
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
+  const [bootstrapCompleted, setBootstrapCompleted] = useState(false);
+  const firstFileByRepoRef = useRef<Record<string, string>>({});
 
   const [fileTree, setFileTree] = useState<FileTreeNode[]>([]);
   const [hiddenGlueCount, setHiddenGlueCount] = useState(0);
@@ -168,6 +192,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
       setBootstrapError(toErrorEnvelope(err, "请检查本地后端服务状态或切回 Mock 模式。"));
     } finally {
       setLoadingBootstrap(false);
+      setBootstrapCompleted(true);
     }
   }, [setLatestIdeContext, setRepos]);
 
@@ -176,12 +201,13 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
       repoId: string,
       path: string,
       startLine = 1,
-      options?: { nodeId?: string; switchTab?: boolean }
+      options?: { endLine?: number; nodeId?: string; switchTab?: boolean }
     ) => {
       setActiveFile({
         repo_id: repoId,
         path,
         start_line: startLine,
+        end_line: options?.endLine,
         node_id: options?.nodeId,
       });
       if (options?.switchTab !== false) {
@@ -190,22 +216,24 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
 
       setLoadingTab(true);
       try {
-        const currentModel = workbenchStore.getState().selectedModel;
-        const [slice, model] = await Promise.all([
-          apiClient.readFileSlice(repoId, path, 1, 200),
-          apiClient
+        const slice = await apiClient.readFileSlice(repoId, path, 1, 200);
+        cacheFileSlice(slice);
+        if (slice.total_lines >= 1 && slice.content.trim().length > 0) {
+          const currentModel = workbenchStore.getState().selectedModel;
+          const clampedStart = Math.min(Math.max(1, startLine), slice.total_lines);
+          const clampedEnd = Math.min(slice.total_lines, Math.max(clampedStart + 40, 22));
+          const model = await apiClient
             .getMentalModel({
               repo_id: repoId,
               path,
-              start_line: startLine,
-              end_line: Math.max(startLine + 14, 22),
+              start_line: clampedStart,
+              end_line: clampedEnd,
               model: currentModel,
             })
-            .catch(() => null),
-        ]);
-        cacheFileSlice(slice);
-        if (model) {
-          cacheMentalModel(fileCacheKey(repoId, path), model);
+            .catch(() => null);
+          if (model) {
+            cacheMentalModel(fileCacheKey(repoId, path), model);
+          }
         }
       } catch {
         // 文件不存在于 mock 样例时保持优雅降级
@@ -229,11 +257,17 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
         setFileTree(treeRes.nodes);
         setHiddenGlueCount(treeRes.hidden_glue_count ?? 0);
         setMemories(memRes.items);
+        if (!isMock) {
+          learningMemoryStore.replaceRepoItems(repoId, memRes.items);
+        }
         if (archRes) {
           cacheArchitectureMap(repoId, archRes);
         }
 
         const firstFile = findFirstFilePath(treeRes.nodes);
+        if (firstFile) {
+          firstFileByRepoRef.current[repoId] = firstFile;
+        }
         const current = workbenchStore.getState().activeFile;
         if (firstFile && (!current || current.repo_id !== repoId)) {
           void openFileInCanvas(repoId, firstFile, 1, { switchTab: false });
@@ -246,18 +280,60 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
         setLoadingMemories(false);
       }
     },
-    [cacheArchitectureMap, openFileInCanvas]
+    [cacheArchitectureMap, isMock, openFileInCanvas]
+  );
+
+  const resolveRepoPrimaryFile = useCallback(
+    async (repoId: string, preferredFallback?: string): Promise<string | undefined> => {
+      const current = workbenchStore.getState().activeFile;
+      if (current && current.repo_id === repoId && current.path) {
+        return current.path;
+      }
+      const cachedArch = workbenchStore.getState().architectureMapByRepo[repoId];
+      if (cachedArch && cachedArch.nodes.length > 0 && cachedArch.nodes[0]?.file_path) {
+        return cachedArch.nodes[0].file_path;
+      }
+      if (firstFileByRepoRef.current[repoId]) {
+        return firstFileByRepoRef.current[repoId];
+      }
+      try {
+        const tree = await apiClient.getFileTree(repoId, { hide_glue: true, max_depth: 5 });
+        const first = findFirstFilePath(tree.nodes);
+        if (first) {
+          firstFileByRepoRef.current[repoId] = first;
+          return first;
+        }
+      } catch {
+        // fallback below
+      }
+      return preferredFallback;
+    },
+    []
   );
 
   const runStepTrace = useCallback(
     async (options?: { simulated?: boolean; repoId?: string; filePath?: string; switchTab?: boolean }) => {
-      const targetRepoId = options?.repoId ?? activeRepoId ?? referenceRepoId ?? "repo_ref_01";
+      const targetRepoId =
+        options?.repoId ??
+        activeFile?.repo_id ??
+        activeRepoId ??
+        referenceRepoId ??
+        (isMock ? "repo_ref_01" : null);
+      if (!targetRepoId) return;
+
       const targetPath =
         options?.filePath ??
-        (options?.simulated
+        (isMock && options?.simulated
           ? "langgraph/checkpoint/base.py"
-          : activeFile?.path ?? "langgraph/pregel/loop.py");
-      const language = targetPath.endsWith(".ts") || targetPath.endsWith(".tsx") ? "typescript" : "python";
+          : activeFile?.repo_id === targetRepoId
+            ? activeFile.path
+            : await resolveRepoPrimaryFile(
+                targetRepoId,
+                isMock ? "langgraph/pregel/loop.py" : undefined
+              ));
+      if (!targetPath) return;
+
+      const language = detectTraceLanguage(targetPath);
 
       if (options?.switchTab !== false) {
         setCenterTab("step_playback");
@@ -269,7 +345,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
           path: targetPath,
           language,
           allow_sim_fallback: true,
-          force_simulated: options?.simulated,
+          force_simulated: options?.simulated === true ? true : undefined,
         });
         setStepTrace(trace);
       } catch {
@@ -278,19 +354,38 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
         setLoadingTab(false);
       }
     },
-    [activeFile?.path, activeRepoId, referenceRepoId, setCenterTab, setStepTrace]
+    [
+      activeFile?.path,
+      activeFile?.repo_id,
+      activeRepoId,
+      isMock,
+      referenceRepoId,
+      resolveRepoPrimaryFile,
+      setCenterTab,
+      setStepTrace,
+    ]
   );
 
   const loadDualDiff = useCallback(async () => {
-    const refId = referenceRepoId ?? "repo_ref_01";
-    const wsId = workspaceRepoId ?? "repo_ws_01";
+    const refId = referenceRepoId ?? (isMock ? "repo_ref_01" : null);
+    const wsId = workspaceRepoId ?? (isMock ? "repo_ws_01" : null);
+    if (!refId || !wsId) return;
+
     setLoadingTab(true);
     try {
+      const refModule = isMock
+        ? "langgraph/pregel/loop.py"
+        : await resolveRepoPrimaryFile(refId);
+      const wsModule = isMock
+        ? "src/runtime/scheduler.ts"
+        : await resolveRepoPrimaryFile(wsId);
+      if (!refModule) return;
+
       const diff = await apiClient.getDualRepoDiff({
         reference_repo_id: refId,
         workspace_repo_id: wsId,
-        reference_module: "langgraph/pregel/loop.py",
-        workspace_module: "src/runtime/scheduler.ts",
+        reference_module: refModule,
+        workspace_module: wsModule,
         model: selectedModel,
       });
       setDualRepoDiff(diff);
@@ -299,20 +394,35 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
     } finally {
       setLoadingTab(false);
     }
-  }, [referenceRepoId, selectedModel, setDualRepoDiff, workspaceRepoId]);
+  }, [isMock, referenceRepoId, resolveRepoPrimaryFile, selectedModel, setDualRepoDiff, workspaceRepoId]);
 
   const requestPatchProposal = useCallback(
     async (targetPath: string, suggestion: string, explicitWorkspaceRepoId?: string) => {
-      const wsId = explicitWorkspaceRepoId ?? workspaceRepoId ?? "repo_ws_01";
+      const wsId = explicitWorkspaceRepoId ?? workspaceRepoId ?? (isMock ? "repo_ws_01" : null);
+      if (!wsId) return;
+
       setCenterTab("patch_confirm");
       setPatchGuardError(null);
       setPatchConfirmResult(null);
       setLoadingTab(true);
       try {
+        let existingContent: string | null = null;
+        if (!isMock) {
+          const cached = workbenchStore.getState().fileSliceCache[fileCacheKey(wsId, targetPath)];
+          if (cached) {
+            existingContent = cached.content;
+          } else {
+            const slice = await apiClient.readFileSlice(wsId, targetPath, 1, 200).catch(() => null);
+            if (slice) {
+              cacheFileSlice(slice);
+              existingContent = slice.content;
+            }
+          }
+        }
         const proposal = await apiClient.proposePatch({
           repo_id: wsId,
           target_path: targetPath,
-          new_content: `// ${suggestion}\n`,
+          new_content: buildIncrementalPatchContent(targetPath, suggestion, existingContent),
           rationale: suggestion,
         });
         setActivePatchProposal(proposal);
@@ -322,23 +432,35 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
         setLoadingTab(false);
       }
     },
-    [setActivePatchProposal, setCenterTab, setPatchConfirmResult, setPatchGuardError, workspaceRepoId]
+    [
+      cacheFileSlice,
+      isMock,
+      setActivePatchProposal,
+      setCenterTab,
+      setPatchConfirmResult,
+      setPatchGuardError,
+      workspaceRepoId,
+    ]
   );
 
   const testReferenceWriteGuard = useCallback(async () => {
-    const refId = referenceRepoId ?? "repo_ref_01";
+    const refId = referenceRepoId ?? (isMock ? "repo_ref_01" : null);
+    if (!refId) return;
     setPatchGuardError(null);
+    const targetPath = isMock
+      ? "langgraph/pregel/loop.py"
+      : (await resolveRepoPrimaryFile(refId, "README.md")) ?? "README.md";
     try {
       await apiClient.proposePatch({
         repo_id: refId,
-        target_path: "langgraph/pregel/loop.py",
-        new_content: "# blocked write test",
+        target_path: targetPath,
+        new_content: "# blocked write test\n",
         rationale: "验证参考仓严格只读门禁",
       });
     } catch (err) {
       setPatchGuardError(toErrorEnvelope(err, "参考仓严格只读。"));
     }
-  }, [referenceRepoId, setPatchGuardError]);
+  }, [isMock, referenceRepoId, resolveRepoPrimaryFile, setPatchGuardError]);
 
   const confirmPatch = useCallback(
     async (proposalId: string, confirmToken: string) => {
@@ -350,11 +472,16 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
           confirmed_by_user: true,
         });
         setPatchConfirmResult(res);
+        // Refresh cached slice so source viewer immediately reflects disk update
+        void apiClient
+          .readFileSlice(res.repo_id, res.target_path, 1, 200)
+          .then((slice) => cacheFileSlice(slice))
+          .catch(() => {});
       } catch (err) {
         setPatchGuardError(toErrorEnvelope(err, "请重新生成 Unified Diff 提案后再确认。"));
       }
     },
-    [setPatchConfirmResult, setPatchGuardError]
+    [cacheFileSlice, setPatchConfirmResult, setPatchGuardError]
   );
 
   const rejectPatch = useCallback(
@@ -393,10 +520,10 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
         for await (const evt of apiClient.streamGuide(
           {
             question,
-            reference_repo_id: referenceRepoId ?? undefined,
-            workspace_repo_id: workspaceRepoId ?? undefined,
-            active_file: activeFile?.path,
-            active_node_id: activeNodeId ?? undefined,
+            reference_repo_id: referenceRepoId || undefined,
+            workspace_repo_id: workspaceRepoId || undefined,
+            active_file: activeFile?.path || undefined,
+            active_node_id: activeNodeId || undefined,
             model: selectedModel,
           },
           {
@@ -515,25 +642,51 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
           void apiClient
             .upsertLearningMemory(action.params.repo_id, action.params.node_id, {
               module_title: existing?.module_title ?? action.params.node_id,
-              file_path: existing?.file_path,
               one_liner: existing?.one_liner ?? "已通过 OpenUI 卡片更新掌握度",
               upstream: existing?.upstream ?? [],
               downstream: existing?.downstream ?? [],
               mastery: action.params.mastery,
             })
             .then(() => apiClient.getLearningMemory(action.params.repo_id))
-            .then((res) => setMemories(res.items))
+            .then((res) => {
+              setMemories(res.items);
+              if (!isMock) {
+                learningMemoryStore.replaceRepoItems(action.params.repo_id, res.items);
+              }
+            })
             .catch(() => {});
           break;
         }
         case "add_confusion": {
-          void apiClient
-            .addConfusion(action.params.repo_id, action.params.node_id, {
-              question: action.params.question,
-            })
-            .then(() => apiClient.getLearningMemory(action.params.repo_id))
-            .then((res) => setMemories(res.items))
-            .catch(() => {});
+          const existing = memories.find((m) => m.node_id === action.params.node_id);
+          const ensureAndAdd = async () => {
+            try {
+              await apiClient.addConfusion(action.params.repo_id, action.params.node_id, {
+                question: action.params.question,
+              });
+            } catch (err) {
+              if (err instanceof ApiClientError && err.status === 404) {
+                await apiClient.upsertLearningMemory(action.params.repo_id, action.params.node_id, {
+                  module_title: existing?.module_title ?? action.params.node_id,
+                  one_liner: existing?.one_liner ?? "通过 OpenUI 卡片建档",
+                  upstream: existing?.upstream ?? [],
+                  downstream: existing?.downstream ?? [],
+                  mastery: existing?.mastery ?? "confused",
+                });
+                await apiClient.addConfusion(action.params.repo_id, action.params.node_id, {
+                  question: action.params.question,
+                });
+              } else {
+                throw err;
+              }
+            }
+            const res = await apiClient.getLearningMemory(action.params.repo_id);
+            setMemories(res.items);
+            if (!isMock) {
+              learningMemoryStore.replaceRepoItems(action.params.repo_id, res.items);
+            }
+          };
+          void ensureAndAdd().catch(() => {});
           break;
         }
       }
@@ -616,7 +769,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
         void runStepTrace({ simulated: false, switchTab: false });
       } else if (nextTab === "dual_diff" && !dualRepoDiff) {
         void loadDualDiff();
-      } else if (nextTab === "patch_confirm" && !activePatchProposal && workspaceRepoId) {
+      } else if (nextTab === "patch_confirm" && !activePatchProposal && workspaceRepoId && isMock) {
         void apiClient
           .proposePatch({
             repo_id: workspaceRepoId,
@@ -631,6 +784,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
     [
       activePatchProposal,
       dualRepoDiff,
+      isMock,
       loadDualDiff,
       runStepTrace,
       setActivePatchProposal,
@@ -654,7 +808,10 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
       if (matched) {
         setActiveRepoRole(matched.role);
       }
-      void openFileInCanvas(evt.repo_id, evt.relative_path, evt.line, { switchTab: true });
+      void openFileInCanvas(evt.repo_id, evt.relative_path, evt.line, {
+        endLine: evt.end_line ?? undefined,
+        switchTab: true,
+      });
     },
     [openFileInCanvas, repos, setActiveRepoRole]
   );
@@ -695,6 +852,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
           leftCollapsed={leftCollapsed}
           rightCollapsed={rightCollapsed}
           loadingBootstrap={loadingBootstrap}
+          bootstrapCompleted={bootstrapCompleted}
           onSelectReferenceRepo={setReferenceRepoId}
           onSelectWorkspaceRepo={setWorkspaceRepoId}
           onSetActiveRepoRole={setActiveRepoRole}
@@ -703,6 +861,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
           onToggleDataSourceMode={toggleMode}
           onRefresh={() => void loadBootstrap()}
           onLocateIdeContext={handleLocateIdeContext}
+          onOpenGuideEntry={(_evt, prompt) => void triggerGuideStream(prompt)}
           onToggleLeft={toggleLeftCollapsed}
           onToggleRight={toggleRightCollapsed}
         />
@@ -735,8 +894,11 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
           onMemoryFilterChange={setMemoryMasteryFilter}
           onSelectMemory={(item) => {
             setActiveNodeId(item.node_id);
-            if (item.file_path) {
-              void openFileInCanvas(item.repo_id, item.file_path, 1, {
+            const matchedNode = currentArchitectureMap?.nodes.find((n) => n.id === item.node_id);
+            const targetFile = item.file_path ?? matchedNode?.file_path;
+            const targetLine = matchedNode?.start_line ?? 1;
+            if (targetFile) {
+              void openFileInCanvas(item.repo_id, targetFile, targetLine, {
                 nodeId: item.node_id,
                 switchTab: true,
               });

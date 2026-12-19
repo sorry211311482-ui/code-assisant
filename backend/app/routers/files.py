@@ -1,6 +1,5 @@
 """File browse/read/search routes."""
 
-from functools import cache
 from typing import Annotated
 from uuid import uuid4
 
@@ -12,6 +11,7 @@ from fastapi.routing import APIRoute
 from ..security.path_guard import RepoError
 from ..services.file_browser import FileBrowserService
 from ..services.repo_registry import RepoRegistry
+from .repos import get_repo_registry
 
 
 class _FilesRoute(APIRoute):
@@ -42,11 +42,6 @@ class _FilesRoute(APIRoute):
 
 
 router = APIRouter(prefix="/api/repos", tags=["files"], route_class=_FilesRoute)
-
-
-@cache
-def get_repo_registry() -> RepoRegistry:
-    return RepoRegistry()
 
 
 Registry = Annotated[RepoRegistry, Depends(get_repo_registry)]

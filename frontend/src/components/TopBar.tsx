@@ -55,6 +55,7 @@ export interface TopBarProps {
   leftCollapsed: boolean;
   rightCollapsed: boolean;
   loadingBootstrap?: boolean;
+  bootstrapCompleted?: boolean;
   onSelectReferenceRepo: (repoId: string) => void;
   onSelectWorkspaceRepo: (repoId: string) => void;
   onSetActiveRepoRole: (role: RepoRole) => void;
@@ -93,6 +94,7 @@ export function TopBar({
   leftCollapsed,
   rightCollapsed,
   loadingBootstrap = false,
+  bootstrapCompleted = false,
   onSelectReferenceRepo,
   onSelectWorkspaceRepo,
   onSetActiveRepoRole,
@@ -106,7 +108,7 @@ export function TopBar({
   onRequestIdeJump,
   onOpenIdeUri,
   enableIdePolling = true,
-  idePollIntervalMs = 3000,
+  idePollIntervalMs = 1500,
   onToggleLeft,
   onToggleRight,
   extraSlot,
@@ -174,6 +176,7 @@ export function TopBar({
     enabled: enableIdePolling && idePollingEnabled,
     intervalMs: idePollIntervalMs,
     initialEvent: latestIdeContext,
+    bootstrapCompleted,
     fetchLatest: onFetchLatestIdeContext,
     onNewEvent: (evt, isInitial) => {
       const isNew = receiveIdeContextEvent(evt, { isInitial });

@@ -11,6 +11,7 @@ export interface UseIdeContextPollingOptions {
   enabled: boolean;
   intervalMs?: number;
   initialEvent?: IdeContextEvent | null;
+  bootstrapCompleted?: boolean;
   fetchLatest?: () => Promise<IdeContextLatestResponse>;
   onNewEvent: (evt: IdeContextEvent, isInitial: boolean) => void;
   onPollSuccess?: (evt: IdeContextEvent | null) => void;
@@ -29,6 +30,7 @@ export function useIdeContextPolling({
   enabled,
   intervalMs = DEFAULT_POLL_INTERVAL_MS,
   initialEvent = null,
+  bootstrapCompleted = false,
   fetchLatest,
   onNewEvent,
   onPollSuccess,
@@ -50,14 +52,17 @@ export function useIdeContextPolling({
   const onPollErrorRef = useRef(onPollError);
   onPollErrorRef.current = onPollError;
 
-  // 同步外部引导加载产生的初始事件基线，避免首次挂载误触发自动跳转
+  // 同步外部引导加载产生的初始事件基线，避免首次挂载误触发自动跳转，
+  // 同时确保引导加载完成后（即使 initialEvent 为 null）后续新推入的事件能立即自动定位
   useEffect(() => {
     const fp = getIdeContextFingerprint(initialEvent);
     if (fp && !lastSeenRef.current) {
       lastSeenRef.current = fp;
       initializedRef.current = true;
+    } else if (bootstrapCompleted && !initializedRef.current) {
+      initializedRef.current = true;
     }
-  }, [initialEvent]);
+  }, [bootstrapCompleted, initialEvent]);
 
   const handleIncoming = useCallback((evt: IdeContextEvent | null, allowInitialBaseline: boolean) => {
     if (!evt) {

@@ -61,6 +61,7 @@ export interface LearningMemoryStore {
   setItem: (item: LearningMemoryItem) => void;
   mergeItem: (base: LearningMemoryItem) => LearningMemoryItem;
   mergeRepoItems: (repoId: string, incoming: LearningMemoryItem[]) => LearningMemoryItem[];
+  replaceRepoItems: (repoId: string, incoming: LearningMemoryItem[]) => void;
   clear: () => void;
 }
 
@@ -195,6 +196,22 @@ export function createLearningMemoryStore(
       return order
         .map((id) => byNode.get(id))
         .filter((entry): entry is LearningMemoryItem => Boolean(entry));
+    },
+
+    replaceRepoItems: (repoId, incoming) => {
+      if (!repoId) return;
+      for (const [k, v] of Array.from(items.entries())) {
+        if (v.repo_id === repoId) {
+          items.delete(k);
+        }
+      }
+      for (const raw of incoming) {
+        const normalized = normalizeLearningMemory(raw);
+        if (normalized.repo_id && normalized.node_id) {
+          items.set(memoryKey(normalized.repo_id, normalized.node_id), normalized);
+        }
+      }
+      notify();
     },
 
     clear: () => {

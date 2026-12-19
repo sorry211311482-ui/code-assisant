@@ -51,10 +51,27 @@ class FileBrowserService:
     def build_tree(self, repo_id: str, *, hide_glue: bool = True, max_depth: int = 5) -> dict[str, Any]:
         root = self._repo_root(repo_id)
         max_depth = max(1, min(int(max_depth), 20))
-        nodes = self._walk_dir(root, root, depth=1, max_depth=max_depth, hide_glue=hide_glue)
-        return {"repo_id": repo_id, "nodes": nodes}
+        hidden_glue = [0]
+        nodes = self._walk_dir(
+            root,
+            root,
+            depth=1,
+            max_depth=max_depth,
+            hide_glue=hide_glue,
+            hidden_glue=hidden_glue,
+        )
+        return {"repo_id": repo_id, "hidden_glue_count": hidden_glue[0], "nodes": nodes}
 
-    def _walk_dir(self, root: Path, current: Path, *, depth: int, max_depth: int, hide_glue: bool) -> list[dict[str, Any]]:
+    def _walk_dir(
+        self,
+        root: Path,
+        current: Path,
+        *,
+        depth: int,
+        max_depth: int,
+        hide_glue: bool,
+        hidden_glue: list[int],
+    ) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         try:
             entries = sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
@@ -64,6 +81,7 @@ class FileBrowserService:
             rel = entry.relative_to(root)
             # skip noise/sensitive
             if hide_glue and entry.is_dir() and entry.name in NOISE_DIRS:
+                hidden_glue[0] += 1
                 continue
             try:
                 check_sensitive_path(rel)
@@ -80,21 +98,36 @@ class FileBrowserService:
             if entry.is_dir():
                 children: list[dict[str, Any]] = []
                 if depth < max_depth:
-                    children = self._walk_dir(root, entry, depth=depth + 1, max_depth=max_depth, hide_glue=hide_glue)
+                    children = self._walk_dir(
+                        root,
+                        entry,
+                        depth=depth + 1,
+                        max_depth=max_depth,
+                        hide_glue=hide_glue,
+                        hidden_glue=hidden_glue,
+                    )
                 items.append(
                     {
                         "name": entry.name,
                         "path": rel.as_posix(),
+                        "kind": "dir",
                         "type": "directory",
                         "children": children,
                     }
                 )
             elif entry.is_file():
+                is_glue_file = entry.name == "__init__.py" and entry.stat().st_size == 0
+                if hide_glue and is_glue_file:
+                    hidden_glue[0] += 1
+                    continue
                 items.append(
                     {
                         "name": entry.name,
                         "path": rel.as_posix(),
+                        "kind": "file",
                         "type": "file",
+                        "language": _lang_for(entry),
+                        "is_glue": is_glue_file,
                     }
                 )
         return items
