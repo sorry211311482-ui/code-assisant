@@ -86,9 +86,18 @@ class DeepSeekClient:
         if stream:
             body["stream_options"] = {"include_usage": True}
         url = settings.deepseek_base_url.rstrip("/") + "/chat/completions"
+        is_loopback = False
+        try:
+            is_loopback = httpx.URL(url).host in {"127.0.0.1", "localhost", "::1"}
+        except httpx.InvalidURL:
+            is_loopback = False
         try:
             with (
-                httpx.Client(transport=self.transport, timeout=self.timeout) as client,
+                httpx.Client(
+                    transport=self.transport,
+                    timeout=self.timeout,
+                    trust_env=not is_loopback,
+                ) as client,
                 client.stream(
                     "POST", url, json=body, headers={"Authorization": f"Bearer {key}"}
                 ) as response,

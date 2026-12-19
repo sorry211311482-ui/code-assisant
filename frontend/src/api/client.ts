@@ -7,6 +7,7 @@ import type {
   DualRepoDiffRequest,
   ErrorEnvelope,
   FileSliceResponse,
+  FileTreeNode,
   FileTreeResponse,
   GuideStreamEvent,
   GuideStreamRequest,
@@ -88,6 +89,45 @@ async function liveRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+function normalizeFileTreeNode(raw: Record<string, unknown>): FileTreeNode {
+  const rawKind = raw.kind;
+  const rawType = raw.type;
+  const kind: "dir" | "file" =
+    rawKind === "dir" || rawType === "directory" ? "dir" : "file";
+  const children = Array.isArray(raw.children)
+    ? raw.children
+        .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === "object"))
+        .map(normalizeFileTreeNode)
+    : undefined;
+  return {
+    path: typeof raw.path === "string" ? raw.path : "",
+    name: typeof raw.name === "string" ? raw.name : "",
+    kind,
+    language: typeof raw.language === "string" ? raw.language : null,
+    is_glue: typeof raw.is_glue === "boolean" ? raw.is_glue : undefined,
+    ...(children ? { children } : {}),
+  };
+}
+
+function parseSseFrame(frame: string): GuideStreamEvent | null {
+  const lines = frame.split(/\r?\n/);
+  let eventName = "";
+  const dataLines: string[] = [];
+
+  for (const line of lines) {
+    if (line.startsWith("event:")) {
+      eventName = line.slice("event:".length).trim();
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice("data:".length).trim());
+    }
+  }
+
+  if (!eventName || dataLines.length === 0) return null;
+  const rawJson = dataLines.join("\n");
+  const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+  return { event: eventName, data: parsed } as GuideStreamEvent;
+}
+
 async function* parseSseStream(
   response: Response
 ): AsyncGenerator<GuideStreamEvent, void, unknown> {
@@ -116,23 +156,13 @@ async function* parseSseStream(
       buffer = frames.pop() ?? "";
 
       for (const frame of frames) {
-        const lines = frame.split(/\r?\n/);
-        let eventName = "";
-        const dataLines: string[] = [];
-
-        for (const line of lines) {
-          if (line.startsWith("event:")) {
-            eventName = line.slice("event:".length).trim();
-          } else if (line.startsWith("data:")) {
-            dataLines.push(line.slice("data:".length).trim());
-          }
-        }
-
-        if (!eventName || dataLines.length === 0) continue;
-        const rawJson = dataLines.join("\n");
-        const parsed = JSON.parse(rawJson) as Record<string, unknown>;
-        yield { event: eventName, data: parsed } as GuideStreamEvent;
+        const parsed = parseSseFrame(frame);
+        if (parsed) yield parsed;
       }
+    }
+    if (buffer.trim()) {
+      const parsed = parseSseFrame(buffer);
+      if (parsed) yield parsed;
     }
   } finally {
     reader.releaseLock();
@@ -174,9 +204,16 @@ export const apiClient = {
     if (options?.hide_glue !== undefined) params.set("hide_glue", String(options.hide_glue));
     if (options?.max_depth !== undefined) params.set("max_depth", String(options.max_depth));
     const qs = params.toString();
-    return liveRequest<FileTreeResponse>(
-      `/api/repos/${encodeURIComponent(repoId)}/tree${qs ? `?${qs}` : ""}`
-    );
+    const raw = await liveRequest<{
+      repo_id: string;
+      hidden_glue_count?: number;
+      nodes: Array<Record<string, unknown>>;
+    }>(`/api/repos/${encodeURIComponent(repoId)}/tree${qs ? `?${qs}` : ""}`);
+    return {
+      repo_id: raw.repo_id,
+      hidden_glue_count: raw.hidden_glue_count ?? 0,
+      nodes: Array.isArray(raw.nodes) ? raw.nodes.map(normalizeFileTreeNode) : [],
+    };
   },
 
   async readFileSlice(
@@ -238,7 +275,25 @@ export const apiClient = {
     req: StepTraceRequest & { force_simulated?: boolean }
   ): Promise<StepTrace> {
     if (isMockMode()) return mockApi.runStepTrace(req);
-    const { force_simulated: _ignored, ...payload } = req;
+    const payload: Record<string, unknown> = {
+      repo_id: req.repo_id,
+      path: req.path,
+      language: req.language,
+    };
+    if (req.entry_symbol) payload.entry_symbol = req.entry_symbol;
+    if (req.snippet !== undefined) payload.snippet = req.snippet;
+    if (req.start_line !== undefined) payload.start_line = req.start_line;
+    if (req.end_line !== undefined) payload.end_line = req.end_line;
+    if (req.input_args !== undefined) payload.input_args = req.input_args;
+    if (req.timeout_sec !== undefined) payload.timeout_sec = req.timeout_sec;
+    if (req.max_steps !== undefined) payload.max_steps = req.max_steps;
+    if (req.allow_sim_fallback !== undefined) {
+      payload.allow_sim_fallback = req.allow_sim_fallback;
+    }
+    if (req.force_simulated !== undefined) {
+      payload.force_simulated = req.force_simulated;
+    }
+    if (req.model) payload.model = req.model;
     return liveRequest<StepTrace>("/api/sandbox/trace", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -281,11 +336,21 @@ export const apiClient = {
     payload: LearningMemoryUpsert
   ): Promise<LearningMemoryItem> {
     if (isMockMode()) return mockApi.upsertLearningMemory(repoId, nodeId, payload);
+    const wirePayload: Record<string, unknown> = {
+      module_title: payload.module_title,
+      one_liner: payload.one_liner,
+      upstream: payload.upstream,
+      downstream: payload.downstream,
+      mastery: payload.mastery,
+    };
+    if (payload.notes !== undefined) {
+      wirePayload.notes = payload.notes;
+    }
     return liveRequest<LearningMemoryItem>(
       `/api/memory/${encodeURIComponent(repoId)}/nodes/${encodeURIComponent(nodeId)}`,
       {
         method: "PUT",
-        body: JSON.stringify(payload),
+        body: JSON.stringify(wirePayload),
       }
     );
   },
@@ -387,14 +452,26 @@ export const apiClient = {
     }
 
     if (!response.ok) {
-      throw new ApiClientError(response.status, {
-        error: {
-          code: `HTTP_${response.status}`,
-          message: `SSE 流接口返回错误 (${response.status})`,
-          hint: "请检查后端 /api/guide/stream 日志。",
-          trace_id: `tr_sse_http_${Date.now()}`,
-        },
-      });
+      let envelope: ErrorEnvelope | null = null;
+      try {
+        const parsed = (await response.json()) as Partial<ErrorEnvelope>;
+        if (parsed && parsed.error && typeof parsed.error.code === "string") {
+          envelope = parsed as ErrorEnvelope;
+        }
+      } catch {
+        // ignore parse errors
+      }
+      throw new ApiClientError(
+        response.status,
+        envelope ?? {
+          error: {
+            code: `HTTP_${response.status}`,
+            message: `SSE 流接口返回错误 (${response.status})`,
+            hint: "请检查后端 /api/guide/stream 日志。",
+            trace_id: `tr_sse_http_${Date.now()}`,
+          },
+        }
+      );
     }
 
     yield* parseSseStream(response);

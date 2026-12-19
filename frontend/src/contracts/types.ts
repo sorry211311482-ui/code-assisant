@@ -52,8 +52,8 @@ export interface RepoInfo {
   name: string;
   root_path: string;
   role: RepoRole;
-  language_hint: RepoLanguageHint;
-  mounted_at: string;
+  language_hint?: RepoLanguageHint | null;
+  mounted_at?: string;
   file_count?: number;
 }
 
@@ -229,10 +229,14 @@ export interface StepTraceRequest {
   language: "python" | "typescript" | "javascript";
   entry_symbol?: string;
   snippet?: string;
+  start_line?: number;
+  end_line?: number;
   input_args?: Record<string, unknown>;
   timeout_sec?: number;
   max_steps?: number;
   allow_sim_fallback?: boolean;
+  force_simulated?: boolean;
+  model?: string;
 }
 
 interface StepTraceBase {
@@ -365,6 +369,7 @@ export interface LearningMemoryUpsert {
   upstream: string[];
   downstream: string[];
   mastery: MasteryStatus;
+  notes?: string | null;
 }
 
 export interface CreateConfusionRequest {
