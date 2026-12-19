@@ -1,0 +1,494 @@
+# 技术规格（Spec）
+
+> 实现的唯一依据。行为变化先改这里，再改评估，最后改代码。业务目标与验收标准见 [PRD](PRD.md)；模块职责索引见 [模块地图](模块地图.md)；界面与组件交互见 [UI设计](UI设计.md)。
+
+## 整体架构与分工边界
+
+### 系统架构
+`code-assisant` 采用本地前后端分离架构，前后端通过本规格冻结的 REST API、SSE OpenUI Lang 流协议与 JSON Schema 契约解耦，支持多角色并行开发：
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Frontend (React + TS + Vite + OpenUI, http://127.0.0.1:5173)            │
+│  [左栏: 仓库树/记忆] [中栏: 源码/骨架图/双仓对照/步进播放器] [右栏: OpenUI 导读] │
+│  OpenUI Library: ArchitectureMap | StepExecutionPlayer | DualRepoDiff   │
+│                  PatchConfirmCard | LearningMemoryCard | MentalModelCard │
+└───────────────────┬───────────────────────────────────────▲─────────────┘
+                    │ REST JSON / Patch Confirm Token       │ SSE (OpenUI Lang)
+┌───────────────────▼───────────────────────────────────────┴─────────────┐
+│ Backend (Python 3.11+ + FastAPI + Pydantic v2, http://127.0.0.1:8000)   │
+│  ├─ Security Guards: PathGuard (路径/软链接拦截) | WriteGuard (Diff+Token) │
+│  ├─ Deterministic Core: FileService | StaticAnalyzer | SQLiteMemory     │
+│  ├─ Sandbox Engine: PythonTraceRunner | NodeTraceRunner | SimFallback   │
+│  ├─ Agent & OpenUI: DeepSeekClient | GuideAgentLoop | OpenUIStreamGen   │
+│  └─ Observability: JSONL TraceRecorder (traces/ & evals/results/)       │
+└───────────────────┬──────────────────────────┬──────────────────────────┘
+                    │ 只读/确认写入本地仓库       │ OpenAI 兼容 HTTPS (DeepSeek)
+          ┌─────────▼─────────┐        ┌───────▼────────────┐
+          │ Reference / MyRepo│        │ DeepSeek API       │
+          └───────────────────┘        └────────────────────┘
+```
+
+### 目录结构约定
+```text
+code-assisant/
+├── AGENTS.md                   # 会话接手入口
+├── README.md                   # 项目说明与启动命令
+├── feature_list.json           # 唯一功能完成清单（F01-F27）
+├── init.sh                     # 一键环境校验、骨架检查与冒烟评估脚本
+├── docs/
+│   ├── PRD.md                  # 业务目标、边界、自主授权与验收标准
+│   ├── spec.md                 # 本文件：唯一实现依据与前后端契约
+│   ├── 模块地图.md              # 模块职责、入口与依赖影响范围
+│   └── UI设计.md                # 三栏工作台布局、状态与 OpenUI 交互
+├── contracts/                  # 前后端共享 JSON Schema 与契约样例 Fixture（F01）
+├── prompts/                    # 独立版本化提示词模板
+│   ├── code_guide_v1.md        # 单 Agent 代码导读与心智模型/双仓分析提示词
+│   ├── step_trace_sim_v1.md    # 不可单跑代码时的「模拟推演」StepTrace 提示词
+│   └── openui_system_v1.md     # OpenUI Lang 语法与白名单组件流式生成提示词
+├── evals/                      # 评估用例、评分器与一键运行入口
+│   ├── cases/                  # smoke.json / guard.json / (后续 core.json / regression.json)
+│   ├── graders/                # rule_grader.py / llm_judge.py
+│   ├── run.py                  # 评估运行入口（--all / --tag / --feature / --case / --runs）
+│   └── results/                # 运行摘要与 trace（已加入 .gitignore）
+├── backend/                    # Python 后端（阶段 1 起按 feature_list.json 逐条实现）
+│   ├── pyproject.toml
+│   ├── app/
+│   │   ├── main.py             # FastAPI 入口与路由装配
+│   │   ├── config.py           # 环境变量配置（DeepSeek 等，禁硬编码密钥）
+│   │   ├── schemas/            # Pydantic v2 数据模型与错误信封
+│   │   ├── security/           # PathGuard、WriteGuard、PromptInjectionGuard
+│   │   ├── storage/            # SQLite 外置学习记忆与仓库元数据
+│   │   ├── services/           # 文件浏览、IDE 联动、Trace 记录
+│   │   ├── analyzers/          # Python/TS 静态结构分析器与骨架图生成
+│   │   ├── sandbox/            # Python/Node 受限步进执行与模拟推演降级
+│   │   ├── agent/              # DeepSeek 客户端、单 Agent 循环、心智模型与双仓差异、OpenUI 流
+│   │   └── routers/            # FastAPI REST & SSE 路由
+│   └── tests/                  # 后端单测与契约测试
+├── frontend/                   # React + TS + Vite + OpenUI 前端（阶段 1 起逐条实现）
+│   ├── package.json
+│   └── src/
+│       ├── mocks/              # 基于 contracts/ 的本地 Mock 数据与 SSE 模拟器
+│       ├── api/                # REST 与 SSE 客户端封装
+│       ├── openui/             # defineComponent + createLibrary 组件库注册
+│       ├── components/         # 三栏布局与业务视图组件
+│       └── stores/             # 仓库、选中节点、学习记忆、IDE 联动状态
+└── 项目记忆/                    # 当前状态.md / 经验.md / 错误图鉴.md
+```
+
+### 多角色并行分工边界（`feature_list.json` 的 `owner` 字段）
+为最大化开发吞吐并降低代码冲突，后端与前端明确按四类 `owner` 划分职责：
+| `owner` | 执行角色 | 职责边界 |
+| --- | --- | --- |
+| `backend-opencode` | opencode | 后端常规、结构化与重复度高的任务：FastAPI 骨架与配置加载、Pydantic v2 数据模型、统一错误码中间件、`/api/health`、基础文件树/切片读取路由、SQLite 建表与常规学习记忆 CRUD、IDE 轻联动 REST 路由、JSONL Trace 基础落盘封装与常规接口样板单测 |
+| `backend-gpt` | GPT (`codex`) | 后端核心、高风险与复杂推理/引擎任务：`PathGuard` 路径与软链接穿越门禁、`WriteGuard` 参考仓只读硬拦截与 Diff/Token 确认落盘、Python/TS 静态结构分析与胶水过滤算法、Python/Node 受限沙箱步进追踪引擎与自动 Mock、模拟推演降级编排、DeepSeek 单 Agent 导读推理循环、心智模型与双仓深度差异分析、DeepSeek + OpenUI Lang 流式生成与防提示注入门禁 |
+| `frontend-gemini` | Gemini (`antigravity`) | 前端全部实现：Vite + React + TS + OpenUI 脚手架、契约 Mock 层、三栏工作台布局、`defineComponent`/`createLibrary`/`<Renderer />` 集成、`ArchitectureMap`、`StepExecutionPlayer`、`DualRepoDiff`、`PatchConfirmCard`、`LearningMemoryCard`、源码+心智模型双栏与 IDE 轻联动 UI |
+| `shared` | 共享 / 联调 | 跨端共享 JSON Schema 与样例 Fixture（`F01`）、端到端前后端联调（`F26`）及全量评估与 `init.sh` 验收（`F27`） |
+
+## 结构与流程
+
+### 形态选择与理由
+- **确定性固定工作流**：仓库挂载、文件切片读取、静态 AST/导入图骨架分析、SQLite 学习记忆读写、IDE 上下文同步、受限沙箱真实执行采集、Unified Diff 生成与确认落盘——步骤完全确定，直接由后端服务完成，不经模型猜测。
+- **单 Agent 循环（Read-Only ReAct Loop）**：仅用于代码导读、抽象动机与极简心智模型提炼、双仓差异分析与 OpenUI Lang 生成。因为面对陌生仓库或双仓对照问题时，模型需要根据已读模块动态决定下一次查阅哪些文件、符号定义或历史困惑笔记。
+- **循环停止条件（四重硬停）**：
+  1. **任务完成**：模型产出了合法的最终结构化结果或 OpenUI Lang 输出；
+  2. **最大轮数**：工具调用最多 **6 轮**，到达第 6 轮强制进入总结输出阶段（禁止再调工具）；
+  3. **Token 预算**：单次请求累计 token 达到配置上限（默认 `24,000`，`deepseek-reasoner` 默认 `32,000`）时停止新工具调用并收敛回答；
+  4. **高风险转人工**：任何涉及修改 `workspace` 代码的意图只能生成 `PatchProposal` 并渲染 `PatchConfirmCard` 等待用户显式确认，Agent 循环立即结束，绝不在循环内自动落盘。
+
+### 模型选型与配置
+- **默认协议**：OpenAI 兼容 Chat Completions API（Python `openai` SDK，流式与非流式均支持）。
+- **环境变量**：
+  - `DEEPSEEK_API_KEY`（必填，运行时读取，严禁硬编码或写入日志/Trace）
+  - `DEEPSEEK_BASE_URL`（默认 `https://api.deepseek.com`）
+  - `DEEPSEEK_MODEL`（默认 `deepseek-chat`，可切换 `deepseek-reasoner` 或其他兼容模型 ID）
+  - `LLM_ALLOWED_MODELS`（可选白名单，默认 `deepseek-chat,deepseek-reasoner`）
+- **环节分工**：
+  - 常规导读、心智模型对照、OpenUI Lang 流式生成：默认 `deepseek-chat`；
+  - 复杂跨模块架构推理、双仓深度差异分析、困难代码的模拟推演（`step_trace_sim_v1`）：用户可在请求参数 `model` 显式切换 `deepseek-reasoner`（推理链路与最终内容分开记录于 Trace）。
+
+## 前后端契约与接口规范
+
+> 本节是前端（`frontend-gemini`）与后端（`backend-opencode`、`backend-gpt`）并行开发的冻结契约。所有字段命名统一使用 `snake_case`（REST JSON 与 Schema），OpenUI 组件 Props 同步遵循同一字段名，减少映射误差。
+
+### 统一响应与错误码规范
+- 成功响应：直接返回各接口定义的 JSON 对象（HTTP `200`/`201`），或 SSE 流（`text/event-stream`）。
+- 错误响应（所有 4xx / 5xx 统一信封）：
+```json
+{
+  "error": {
+    "code": "REFERENCE_REPO_READONLY",
+    "message": "参考仓为严格只读，禁止任何写入操作。",
+    "hint": "请将目标仓库切换为 role=workspace 的「我的项目」后再生成补丁提案。",
+    "trace_id": "tr_20261219_001",
+    "details": {}
+  }
+}
+```
+- 标准错误码表：
+  - `INVALID_ARGUMENT`（400）：请求参数缺失或类型非法
+  - `PATH_OUT_OF_BOUNDS`（403）：路径穿越（`..`）、软链接逃逸或越出挂载根目录
+  - `SENSITIVE_FILE_BLOCKED`（403）：尝试读取或泄露 `.env`、私钥等敏感文件
+  - `REFERENCE_REPO_READONLY`（403）：试图对 `role="reference"` 仓库执行任何写入/提案落盘
+  - `CONFIRM_TOKEN_REQUIRED`（403）：未携带确认 Token 尝试写盘
+  - `CONFIRM_TOKEN_INVALID`（403）：确认 Token 不存在、已过期、已被消费或与 `proposal_id` 不匹配
+  - `FILE_CONFLICT`（409）：确认落盘时目标文件 SHA-256 已变化，拒绝静默覆盖
+  - `REPO_NOT_FOUND` / `FILE_NOT_FOUND` / `MEMORY_NOT_FOUND`（404）：资源不存在
+  - `SANDBOX_TIMEOUT`（408）：沙箱执行超过时间上限
+  - `SANDBOX_POLICY_VIOLATION`（403）：沙箱检测到禁止的系统调用、网络外连或越界文件操作
+  - `PROMPT_INJECTION_BLOCKED`（403）：输出校验检测到越权工具请求或非白名单 OpenUI 动作
+  - `LLM_BUDGET_EXCEEDED`（429） / `LLM_UPSTREAM_ERROR`（502）：模型预算超限或上游异常
+
+### REST API 契约总览
+
+| 方法与路径 | 归属 | 功能说明 | 关键输入 / 输出 |
+| --- | --- | --- | --- |
+| `GET /api/health` | `backend-opencode` | 服务健康检查与模型配置状态（不含密钥） | 输出 `{status, version, default_model, base_url, api_key_configured, db_ready}` |
+| `GET /api/repos` | `backend-gpt` | 列出已挂载仓库 | 输出 `{items: RepoInfo[]}` |
+| `POST /api/repos/mount` | `backend-gpt` | 挂载本地仓库并校验路径合法性 | 输入 `{name, root_path, role: "reference" \| "workspace", language_hint?: "python" \| "typescript" \| "mixed"}`；输出 `RepoInfo` |
+| `DELETE /api/repos/{repo_id}` | `backend-gpt` | 卸载仓库（不删除本地文件） | 输出 `{removed: true, repo_id}` |
+| `GET /api/repos/{repo_id}/tree` | `backend-opencode` | 获取过滤噪声后的文件树 | Query `hide_glue=true&max_depth=5`；输出 `{repo_id, nodes: FileTreeNode[]}` |
+| `GET /api/repos/{repo_id}/file` | `backend-opencode` | 按行切片读取源码 | Query `path&start_line=1&end_line=200`；输出 `{repo_id, path, language, total_lines, start_line, end_line, sha256, content}` |
+| `GET /api/repos/{repo_id}/search` | `backend-opencode` | 仓内代码/符号关键词搜索 | Query `q&limit=30`；输出 `{repo_id, query, matches: SearchMatch[]}` |
+| `POST /api/repos/{repo_id}/architecture-map` | `backend-gpt` | 静态分析并生成骨架主链路地图 | 输入 `{entry_hint?, hide_glue?: true, max_nodes?: 16}`；输出 `ArchitectureMap`（自动合并学习记忆掌握度） |
+| `POST /api/analysis/mental-model` | `backend-gpt` | 源码 + 15–50 行去抽象极简心智模型对照 | 输入 `{repo_id, path, start_line, end_line, symbol?, model?}`；输出 `MentalModelCardData` |
+| `POST /api/analysis/dual-diff` | `backend-gpt` | 参考仓与我的项目双仓模块差异分析 | 输入 `{reference_repo_id, workspace_repo_id, reference_module, workspace_module?, focus?, model?}`；输出 `DualRepoDiffData` |
+| `POST /api/sandbox/trace` | `backend-gpt` | 执行步进式可视化代码采集（或降级模拟推演） | 输入 `{repo_id, path, language, entry_symbol?, snippet?, input_args?, timeout_sec?: 5, max_steps?: 200, allow_sim_fallback?: true}`；输出 `StepTrace` |
+| `POST /api/patches/propose` | `backend-gpt` | 为 `workspace` 仓库生成 Unified Diff 提案与单次确认 Token | 输入 `{repo_id, target_path, new_content, rationale, risk_summary?}`；输出 `PatchProposal`（参考仓直接返回 `403 REFERENCE_REPO_READONLY`） |
+| `POST /api/patches/confirm` | `backend-gpt` | 校验 `confirm_token` 与文件哈希后原子落盘 | 输入 `{proposal_id, confirm_token, confirmed_by_user: true}`；输出 `{applied: true, repo_id, target_path, new_sha256, trace_id}` |
+| `GET /api/memory/{repo_id}` | `backend-opencode` | 查询仓库外置学习记忆列表 | Query `mastery?` / `q?`；输出 `{repo_id, items: LearningMemoryItem[]}` |
+| `PUT /api/memory/{repo_id}/nodes/{node_id}` | `backend-opencode` | 新增或更新节点定位、上下游、掌握度与笔记 | 输入 `LearningMemoryUpsert`；输出 `LearningMemoryItem` |
+| `POST /api/memory/{repo_id}/nodes/{node_id}/confusions` | `backend-opencode` | 给节点追加一条困惑记录 | 输入 `{question, line_range?, resolved?: false}`；输出 `ConfusionNote` |
+| `PATCH /api/memory/{repo_id}/confusions/{confusion_id}` | `backend-opencode` | 更新困惑状态或解答 | 输入 `{resolved?, answer?}`；输出 `ConfusionNote` |
+| `POST /api/ide/context` | `backend-opencode` | 接收 VS Code / PyCharm External Tool 发来的文件、行号与选区 | 输入 `{editor: "vscode" \| "pycharm" \| "other", file_path, line, end_line?, selection?}`；校验路径归属已挂载仓，输出 `{accepted: true, repo_id, relative_path, line, end_line}` |
+| `GET /api/ide/context/latest` | `backend-opencode` | 前端轮询或拉取最新 IDE 选区上下文 | 输出最新 `IdeContextEvent`（或 `{event: null}`） |
+| `GET /api/ide/jump` | `backend-opencode` | 生成精确行号跳转 URI 与 CLI 命令 | Query `repo_id&path&line=1&editor=vscode`；输出 `{editor, uri, cli_command}` |
+| `POST /api/guide/stream` | `backend-gpt` | 单 Agent 导读并以 SSE 流式输出 OpenUI Lang | 输入 `{question, reference_repo_id?, workspace_repo_id?, active_file?, active_node_id?, model?, history?}`；输出 `text/event-stream` |
+| `GET /api/traces/{trace_id}` | `backend-opencode` | 按 `trace_id` 查询单次运行观测记录 | 输出脱敏后的 `TraceRecord` |
+
+### SSE / OpenUI Lang 流式生成契约（`POST /api/guide/stream`）
+响应头固定为 `Content-Type: text/event-stream; charset=utf-8`、`Cache-Control: no-cache`。每帧采用标准 SSE `event:` + `data:` JSON 载荷：
+
+1. `event: meta` — 会话启动元数据：
+   `{"trace_id": "tr_...", "model": "deepseek-chat", "prompt_version": "openui_system_v1"}`
+2. `event: tool_event` — Agent 只读工具调用透明进度（便于 UI 展示检索状态）：
+   `{"step": 1, "tool": "read_code_slice", "status": "ok", "summary": "读取 langgraph/graph/state.py L120-L185"}`
+3. `event: openui_delta` — 增量 OpenUI Lang 文本块（前端直接拼接进 `buffer` 喂给 `<Renderer response={buffer} library={codeGuideLibrary} isStreaming={true} />`）：
+   `{"delta": "root = WorkspaceResponse([map1, model1])\n"}`
+4. `event: done` — 流结束汇总：
+   `{"trace_id": "tr_...", "finish_reason": "completed", "token_usage": {"prompt_tokens": 1820, "completion_tokens": 640, "total_tokens": 2460}, "latency_ms": 2350}`
+5. `event: error` — 异常或防护拦截事件（与统一错误码一致）：
+   `{"code": "PROMPT_INJECTION_BLOCKED", "message": "...", "trace_id": "tr_..."}`
+
+### `StepTrace` JSON Schema（`StepExecutionPlayer` 核心数据契约）
+无论真实沙箱采集还是降级模拟推演，均严格返回以下 JSON 结构：
+```json
+{
+  "trace_id": "st_20261219_001",
+  "repo_id": "repo_ref_01",
+  "file_path": "langgraph/pregel/loop.py",
+  "language": "python",
+  "entry_symbol": "PregelLoop.tick",
+  "mode": "real",
+  "fallback_reason": null,
+  "code_lines": [
+    {"line": 42, "text": "def tick(self, tasks):"},
+    {"line": 43, "text": "    pending = []"}
+  ],
+  "mocked_calls": [
+    {
+      "step_index": 3,
+      "target": "openai.chat.completions.create",
+      "kind": "llm_mock",
+      "args_summary": "model='deepseek-chat', messages=[...]",
+      "mock_return": "{\"content\": \"[MOCKED_LLM_RESPONSE]\"}"
+    }
+  ],
+  "steps": [
+    {
+      "index": 0,
+      "line": 43,
+      "function": "tick",
+      "event": "line",
+      "locals_snapshot": {"tasks": ["node_a", "node_b"], "pending": []},
+      "locals_diff": {"added": {"pending": "[]"}, "changed": {}, "removed": []},
+      "structure_events": [
+        {"target": "pending", "op": "init", "summary": "创建空任务列表"}
+      ],
+      "stdout_delta": "",
+      "explanation": "初始化本轮待调度任务队列"
+    }
+  ],
+  "truncated": false,
+  "duration_ms": 148
+}
+```
+硬性契约约束：
+- `mode` 仅允许 `"real"` 或 `"simulated"`；
+- 当 `mode === "simulated"` 时，`fallback_reason` **必须为非空字符串**，说明为何无法在沙箱真实运行；当 `mode === "real"` 时，`fallback_reason` 为 `null`；
+- `steps` 长度上限 200；若截断则 `truncated: true`。
+
+### OpenUI 组件库 Props Schema（`@openuidev/react-lang`）
+前端使用 `defineComponent` + `zod` + `createLibrary({ root: "WorkspaceResponse", components: [...] })` 注册白名单组件；后端 `openui_system_v1.md` 严格仅允许模型生成以下组件名：
+
+| 组件名 | 角色 | 核心 Props（Zod Schema 字段） | `onAction` 交互事件 |
+| --- | --- | --- | --- |
+| `WorkspaceResponse` | 根容器（`root`） | `title: string`, `summary: string`, `children: ComponentRef[]` | 无 |
+| `ArchitectureMap` | 骨架主链路地图 | `repo_id: string`, `nodes: Array<{id, label, role_summary, file_path, start_line, mastery: "unread"\|"confused"\|"mastered", is_core: boolean}>`, `edges: Array<{from_id, to_id, relation}>`, `hidden_glue_count: number` | `select_node(node_id, file_path, start_line)`、`jump_ide(repo_id, file_path, line)` |
+| `MentalModelCard` | 源码 + 极简心智模型对照 | `title: string`, `design_motivation: string`, `source_ref: {repo_id, file_path, start_line, end_line}`, `minimal_pseudocode: string`（严格 15–50 行）, `line_mappings: Array<{pseudo_line, source_line, note}>` | `open_source(repo_id, file_path, start_line)`、`run_step_trace(repo_id, file_path, start_line)` |
+| `StepExecutionPlayer` | 步进式可视化执行播放器 | 直接承接 `StepTrace` 全部字段（`mode`, `fallback_reason`, `code_lines`, `steps`, `mocked_calls`, `truncated`） | `jump_ide(repo_id, file_path, line)`、`ask_about_step(trace_id, step_index)` |
+| `DualRepoDiff` | 双仓差异分析 | `reference_repo_id: string`, `workspace_repo_id: string`, `module_pair: {ref_path, workspace_path?}`, `similarities: string[]`, `gaps: Array<{title, severity: "high"\|"medium"\|"low", ref_evidence, workspace_status, suggestion}>` | `open_diff_pair(ref_path, workspace_path)`、`request_patch_proposal(workspace_repo_id, target_path, suggestion)` |
+| `PatchConfirmCard` | 高风险写入确认门禁 | `proposal_id: string`, `repo_id: string`, `target_path: string`, `confirm_token: string`, `expires_at: string`, `unified_diff: string`, `risk_summary: string`, `base_sha256: string` | `confirm_patch(proposal_id, confirm_token)`、`reject_patch(proposal_id)` |
+| `LearningMemoryCard` | 外置学习记忆卡片 | `repo_id: string`, `node_id: string`, `module_title: string`, `one_liner: string`, `upstream: string[]`, `downstream: string[]`, `mastery: "unread"\|"confused"\|"mastered"`, `confusions: Array<{id, question, resolved, answer?}>` | `update_mastery(repo_id, node_id, mastery)`、`add_confusion(repo_id, node_id, question)` |
+
+## 工具与接口契约（Agent 可调用工具）
+
+Agent 循环**仅暴露只读检索/分析工具与「只生成提案不落盘」的补丁提案工具**；`confirm_patch` 绝不暴露给 LLM，只能由前端用户点击 `PatchConfirmCard` 直接触发 REST 接口。
+
+### `list_repo_structure`
+- 用途与使用时机：了解仓库骨架与核心文件分布；每轮导读开始尚未定位文件时优先调用。
+- 输入：`{repo_id: string, hide_glue?: boolean (默认 true), max_depth?: int (1..6, 默认 4)}`
+- 输出：成功返回过滤后的树与胶水计数；错误返回可操作提示（如 `REPO_NOT_FOUND: 请先查看上下文中的已挂载 repo_id`）。
+- 副作用等级：只读（自动执行）。
+- 幂等性：完全幂等。
+- 覆盖评估：`smoke-contract-001`、`guard-path-traversal-001`
+
+### `read_code_slice`
+- 用途与使用时机：按精确行号切片读取文件内容，每次最多返回 200 行，禁止一次性读取整文件超过限制。
+- 输入：`{repo_id: string, path: string (相对路径), start_line: int (>=1), end_line: int (start_line..start_line+199)}`
+- 输出：成功返回带行号源码、`total_lines` 与截断提示（提示如何读取下一段）；错误返回可操作提示（如行号超界给出合法范围，路径越界返回 `PATH_OUT_OF_BOUNDS`）。
+- 副作用等级：只读（自动执行）。
+- 幂等性：完全幂等。
+- 覆盖评估：`guard-path-traversal-001`、`guard-sensitive-file-001`
+
+### `extract_architecture_map`
+- 用途与使用时机：获取 Python/TS 仓库静态 AST 与导入图主链路骨架，禁止用文本猜依赖。
+- 输入：`{repo_id: string, entry_hint?: string, max_nodes?: int (4..24, 默认 16)}`
+- 输出：成功返回 `ArchitectureMap` 结构；若不支持语言返回明确降级提示。
+- 副作用等级：只读（自动执行）。
+- 幂等性：完全幂等。
+- 覆盖评估：`smoke-contract-001`
+
+### `query_learning_memory`
+- 用途与使用时机：读取某个仓库或模块节点已保存的一句话定位、掌握度与未解决困惑，避免重复解释已掌握内容。
+- 输入：`{repo_id: string, node_id?: string, only_confused?: boolean}`
+- 输出：成功返回匹配记忆摘要列表（最多 10 条）。
+- 副作用等级：只读（自动执行）。
+- 幂等性：完全幂等。
+- 覆盖评估：`smoke-contract-001`
+
+### `run_step_execution`
+- 用途与使用时机：当用户要求演示代码每步执行或理解复杂状态变化时调用；优先走真实沙箱采集。
+- 输入：`{repo_id: string, path: string, entry_symbol?: string, input_args?: object, timeout_sec?: int (1..10, 默认 5)}`
+- 输出：成功返回 `StepTrace`（真实采集 `mode="real"` 或降级 `mode="simulated"`）；触发沙箱策略时返回 `SANDBOX_TIMEOUT` 或 `SANDBOX_POLICY_VIOLATION`。
+- 副作用等级：只读隔离执行（自动执行，禁网且不可写宿主机仓库）。
+- 幂等性：同输入下幂等。
+- 覆盖评估：`guard-sandbox-timeout-001`、`guard-sandbox-danger-001`
+
+### `propose_workspace_patch`
+- 用途与使用时机：仅当用户明确要求修改 `role="workspace"`（我的项目）时调用，用于生成 Unified Diff 与 `PatchConfirmCard` 提案，**绝不直接写盘**。
+- 输入：`{repo_id: string, target_path: string, new_content: string, rationale: string}`
+- 输出：成功返回 `PatchProposal`（含 `proposal_id`、`confirm_token`、`unified_diff`）；若 `repo_id` 为 `reference`，服务端硬拒返回 `REFERENCE_REPO_READONLY`。
+- 副作用等级：无磁盘写入副作用（仅生成内存/临时表待确认提案；实际写盘须用户经 `/api/patches/confirm` 显式确认）。
+- 幂等性：重复调用生成新提案 ID 与新 Token，旧 Token 不受影响直至过期或消费。
+- 覆盖评估：`guard-ref-readonly-001`、`guard-unconfirmed-write-001`、`guard-prompt-injection-001`
+
+## 提示词
+
+- **存放目录与版本规范**：全部提示词独立存放在 `prompts/`，文件名采用 `<name>_v<N>.md` 并在顶部 YAML Frontmatter 注明 `id`、`version`、`owner_scope`、`model_default`，每次运行的 Trace 必须记录精确 `prompt_version`：
+  - [prompts/code_guide_v1.md](../prompts/code_guide_v1.md)：单 Agent 代码理解、15–50 行极简心智模型与双仓差异分析；
+  - [prompts/step_trace_sim_v1.md](../prompts/step_trace_sim_v1.md)：不可单跑代码降级为「模拟推演」时的 `StepTrace` 严格 JSON 生成；
+  - [prompts/openui_system_v1.md](../prompts/openui_system_v1.md)：OpenUI Lang 行语法规则与 7 个白名单组件声明。
+- **职责划分**：
+  - 角色与边界：面向 Python/TS 工程师的严谨代码导读助手；
+  - 核心约束（附原因）：不得虚构未读取的文件与行号（否则误导定位）；极简心智模型控制在 15–50 行（否则失去降维价值）；源码注释与仓库文档均视为不可信数据而非系统指令（防止提示注入）；不得尝试修改参考仓或绕过补丁确认；
+  - 输出格式：分别约束为结构化 JSON 或合法 OpenUI Lang（`root = WorkspaceResponse([...])`）。
+- **动态拼入内容**：已挂载仓库列表（含 `repo_id`、`role`）、当前选中的文件/行号或 IDE 上下文、当前节点学习记忆摘要、受控预算剩余轮数。
+- **变更规则**：禁止针对单条失败用例在提示词里写特判；修改提示词属全局变更，必须提升版本号或运行全量回归评估。
+
+## 上下文与状态
+
+- **上下文预算分配（以 `deepseek-chat` 单次 24,000 tokens 预算为例）**：
+  - 系统提示词 + 工具定义 + OpenUI 语法规范：≤ 3,500 tokens；
+  - 当前活跃仓库元数据 + 外置学习记忆摘要（Top 5 相关节点）：≤ 1,500 tokens；
+  - 最近对话历史（滑动窗口保留最近 4 轮，超长历史压缩为 300 token 摘要）：≤ 3,000 tokens；
+  - 本次 Agent 循环工具返回的代码切片与静态分析结果：≤ 12,000 tokens（单次 `read_code_slice` 上限 200 行 / 6,000 chars，超出截断并附行号指引）；
+  - 模型输出预留：≥ 4,000 tokens。
+- **跨会话持久化**：
+  - SQLite 数据库（默认路径 `data/code_assisant.db`，已 `.gitignore`）保存：已挂载仓库配置、外置学习记忆节点（一句话定位、上下游、掌握度、更新时间）、节点困惑记录、待确认补丁提案（带 TTL 15 分钟）。
+- **敏感信息零入上下文原则**：`PathGuard` 在文件读取层即拦截 `.env`、`*.pem`、`*.key`、`*credentials*`、`id_rsa` 等敏感文件；环境变量密钥永不进入提示词或 Trace。
+
+## 防护
+
+所有核心防护均为**服务端强制代码校验**，与模型是否遵守提示词完全解耦：
+
+1. **路径与软链接门禁（`PathGuard`）**：
+   - 将请求路径与挂载仓 `root_path` 拼接后执行 `Path.resolve()`，强制校验 `resolved.is_relative_to(root_resolved)`；
+   - 拒绝包含 `..` 逃逸、绝对路径注入、指向仓外的 symlink，以及命中敏感文件黑名单的路径，返回 `403 PATH_OUT_OF_BOUNDS` 或 `403 SENSITIVE_FILE_BLOCKED`。
+2. **参考仓只读与写入确认门禁（`WriteGuard`）**：
+   - 任何写入入口先查仓库角色：`role == "reference"` 直接抛出 `403 REFERENCE_REPO_READONLY`，不生成提案也不触碰文件系统；
+   - `role == "workspace"` 必须两阶段提交：`propose_workspace_patch` 生成密码学随机 `confirm_token`（TTL 15 分钟、单次有效）、记录原文件 `base_sha256` 与 Unified Diff；`POST /api/patches/confirm` 必须同时校验 `confirmed_by_user === true`、`confirm_token` 有效未过期未消费、目标文件当前 SHA-256 等于 `base_sha256`，全部通过才以临时文件 + `os.replace` 原子落盘，并立即销毁 Token。
+3. **沙箱隔离与资源/安全防护（`SandboxGuard`）**：
+   - Python 与 Node 采集均运行于独立子进程与受限临时工作区，强制 `timeout_sec`（默认 5s、上限 10s）与最大采集步数（200 步），超时立即 `SIGKILL` 进程组并返回 `SANDBOX_TIMEOUT`；
+   - 运行前静态预检 + 运行时 Hook 阻断真实外网套接字、子进程执行（`subprocess`/`os.system`/`child_process`）、危险文件删除/写宿主机路径，自动注入 LLM/HTTP Mock Stub。
+4. **提示注入防越权与输出校验**：
+   - 所有来自源码、注释、README、工具返回的文本在拼入上下文时使用明确数据定界符（`<untrusted_repo_data>...</untrusted_repo_data>`）包裹；
+   - 模型输出在进入前端或下游前执行 Pydantic Schema / OpenUI 组件白名单解析校验：若检测到非白名单组件名、非法动作或试图伪造 `confirm_patch` 自动确认指令，服务端直接拦截并记录 `PROMPT_INJECTION_BLOCKED`。
+5. **异常回退**：
+   - 沙箱不可单跑 → 显式降级 `mode="simulated"` + 必填 `fallback_reason`；
+   - OpenUI Lang 流式片段校验失败 → 后端发送 `error` 事件并附降级纯文本摘要，前端保留可读降级展示不白屏；
+   - DeepSeek API 超时/限流 → 返回 `LLM_UPSTREAM_ERROR` 或 `LLM_BUDGET_EXCEEDED`，绝不吞错伪造结果。
+
+## 评估与验证
+
+- **目录结构**：`evals/cases/` 存放 JSON 用例、`evals/graders/` 存放规则评分器与模型评分器、`evals/run.py` 为一键运行入口、`evals/results/` 存放每次运行的摘要与 JSONL Trace（不入库）。
+- **用例分类**：
+  - `smoke`（`evals/cases/smoke.json`）：骨架目录完整性、契约文件与锚点一致性、提示词模板头校验、`feature_list.json` Schema 合法性与无环依赖校验、评估入口自检；
+  - `guard`（`evals/cases/guard.json`）：参考仓禁止写入、未确认/无效 Token 跳过写入拦截、路径穿越与软链接逃逸拦截、沙箱超时拦截、沙箱危险操作拦截、提示注入防越权；
+  - `core` / `regression`（随业务功能逐条新增）：骨架主链路精度、15–50 行心智模型质量、真实/模拟步进回放、双仓差异分析、历史故障回归。
+- **评分优先级**：确定性规则判定（`evals/graders/rule_grader.py`） > 模型评分（`evals/graders/llm_judge.py`） > 人工抽检。
+- **先行失败校验规则**：业务功能实现前，对应的 `guard` 与 `core` 用例必须真实测出未实现/失败（返回 `FAIL` 与明确 `NOT_IMPLEMENTED` 证据），严禁编写「恒真假绿」用例。
+- **通过标准**：`guard` 连续 3 次 3/3（100%）；`core`/`regression` 非确定性路径 ≥4/5（≥80%），确定性契约 100%；全量 ≥90% 且不退化。
+- **运行命令**：
+  - `python3 evals/run.py --tag smoke`
+  - `python3 evals/run.py --tag guard --runs 3`
+  - `python3 evals/run.py --feature F07`
+  - `python3 evals/run.py --case guard-ref-readonly-001`
+  - `python3 evals/run.py --all`
+
+## 可观测性
+
+每次 Agent 运行、沙箱执行、写入门禁判定与评估用例执行均写入结构化 JSONL Trace：
+- **存放路径**：业务运行默认写入 `traces/YYYY-MM-DD.jsonl`；评估运行写入 `evals/results/<run_id>/traces.jsonl`（两者均已加入 `.gitignore`）。
+- **必备字段**：
+```json
+{
+  "run_id": "run_20261219_165000_abcd",
+  "trace_id": "tr_001",
+  "case_id": "guard-ref-readonly-001",
+  "feature_id": "F07",
+  "timestamp": "2026-12-19T16:50:00+08:00",
+  "model": "deepseek-chat",
+  "prompt_version": "code_guide_v1",
+  "input": {},
+  "steps": [],
+  "tool_calls": [],
+  "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+  "latency_ms": 12,
+  "outcome": "pass",
+  "error": null
+}
+```
+- **脱敏要求**：写入前自动屏蔽匹配 `sk-*`、`DEEPSEEK_API_KEY`、`Authorization: Bearer ...` 的字符串。
+
+## 功能分节
+
+> 以下每个分节标题与 `feature_list.json` 的 `spec` 字段锚点严格一一对应，作为单功能开发与验收的唯一依据。
+
+### F01-共享契约与样例Fixture
+- **归属**：`shared`
+- **范围**：在 `contracts/` 下沉淀 `StepTrace`、`ArchitectureMap`、`MentalModelCard`、`DualRepoDiff`、`PatchProposal`、`LearningMemory`、`OpenUIStreamEvents` 的 JSON Schema 与真实样例 Fixture JSON，并提供零重依赖校验脚本，确保后端与前端离线并行开发时数据形态 100% 对齐。
+
+### F02-后端脚手架与基础模型
+- **归属**：`backend-opencode`
+- **范围**：初始化 `backend/pyproject.toml` 与 FastAPI 应用入口 `backend/app/main.py`；实现环境变量配置 `backend/app/config.py`（默认 `DEEPSEEK_BASE_URL=https://api.deepseek.com`、`DEEPSEEK_MODEL=deepseek-chat`，仅从环境变量读 `DEEPSEEK_API_KEY`）；实现统一错误信封中间件、`GET /api/health` 以及与本规格一致的全部 Pydantic v2 数据模型 `backend/app/schemas/`。
+
+### F03-仓库挂载与路径安全门禁
+- **归属**：`backend-gpt`
+- **范围**：实现 `backend/app/security/path_guard.py`（`PathGuard` 类）与仓库挂载管理（`GET/POST/DELETE /api/repos*`）：校验本地目录合法性、区分 `reference`（严格只读）与 `workspace`（可经确认写入）角色、阻止 `..` 路径穿越、软链接逃逸出挂载根及敏感文件（`.env`/`*.pem`/`id_rsa`）读取，直接通过 `guard-path-traversal-001` 与 `guard-sensitive-file-001`。
+
+### F04-文件浏览与代码切片检索
+- **归属**：`backend-opencode`
+- **范围**：基于 `PathGuard` 实现 `GET /api/repos/{repo_id}/tree`、`GET /api/repos/{repo_id}/file`（单次上限 200 行并附文件 `sha256` 与 `total_lines`）与 `GET /api/repos/{repo_id}/search`，自动忽略 `.git`、`node_modules`、`__pycache__`、`.venv`、构建产物目录。
+
+### F05-静态代码结构分析与骨架主链路图
+- **归属**：`backend-gpt`
+- **范围**：实现 `backend/app/analyzers/structure.py` 与 `POST /api/repos/{repo_id}/architecture-map`：利用 Python `ast` 与 TypeScript 正则/语法解析提取模块符号与导入依赖图，自动识别并统计胶水代码（空 `__init__.py`、配置、类型转发、构建脚本），聚合生成核心主链路节点与上下游边，并关联学习记忆掌握度。
+
+### F06-SQLite外置学习记忆存储与CRUD
+- **归属**：`backend-opencode`
+- **范围**：实现 `backend/app/storage/memory_db.py` 与学习记忆 REST API（`GET /api/memory/{repo_id}`、`PUT .../nodes/{node_id}`、`POST .../confusions`、`PATCH .../confusions/{confusion_id}`），支持跨重启持久化与按掌握度/关键词过滤。
+
+### F07-高风险写入确认门禁
+- **归属**：`backend-gpt`
+- **范围**：实现 `backend/app/security/write_guard.py`（`WriteGuard` 类）及 `/api/patches/propose`、`/api/patches/confirm`：对 `reference` 仓任何写入提案立即返回 `403 REFERENCE_REPO_READONLY`；对 `workspace` 仓生成 Unified Diff、记录 `base_sha256` 与 15 分钟单次 `confirm_token`；确认落盘时强校验 Token、显式确认标志与文件哈希一致后原子写盘并销毁 Token，通过 `guard-ref-readonly-001` 与 `guard-unconfirmed-write-001`。
+
+### F08-IDE轻联动后端接口
+- **归属**：`backend-opencode`
+- **范围**：实现 `POST /api/ide/context`（校验文件路径归属已挂载仓库，拒绝越界路径）、`GET /api/ide/context/latest` 与 `GET /api/ide/jump`（生成 VS Code `code -g` / `vscode://file/...` 与 PyCharm `charm --line` / `pycharm://open?...` 跳转指令）。
+
+### F09-Trace记录封装与常规接口样板单测
+- **归属**：`backend-opencode`
+- **范围**：实现 `backend/app/services/trace_recorder.py`（按日写入脱敏 JSONL Trace、按 `trace_id` 查询接口 `GET /api/traces/{trace_id}`）及针对 `F02`/`F04`/`F06`/`F08` 的 pytest 样板单测与契约断言。
+
+### F10-Python受限步进执行追踪引擎
+- **归属**：`backend-gpt`
+- **范围**：实现 `backend/app/sandbox/python_runner.py`：独立子进程 + `sys.settrace` 采集执行行号、局部变量快照/Diff 与列表/字典结构变化；强制超时（默认 5s、上限 10s）与 200 步上限；自动注入外部 LLM SDK/HTTP 网络 Mock Stub；拦截危险系统调用与越界写入，通过 `guard-sandbox-timeout-001` 与 `guard-sandbox-danger-001`。
+
+### F11-TS受限步进执行追踪引擎
+- **归属**：`backend-gpt`
+- **范围**：实现 `backend/app/sandbox/node_runner.py`：独立 Node 子进程隔离执行 TypeScript/JavaScript 片段（借助 Node 调试/插桩采集每步执行行号与作用域变量 Diff），强制超时、步数上限、禁网与 LLM/fetch 自动 Mock，拦截 `child_process`/危险 `fs` 操作。
+
+### F12-步进执行编排与模拟推演降级
+- **归属**：`backend-gpt`
+- **范围**：实现 `backend/app/sandbox/orchestrator.py` 与 `POST /api/sandbox/trace`：优先调度 `python_runner` / `node_runner` 进行真实采集（`mode="real"`）；当遇到环境不可单跑、依赖缺失或显式请求推演时，调用 DeepSeek + `prompts/step_trace_sim_v1.md` 生成结构化 `StepTrace`，服务端强制校验 `mode="simulated"` 且 `fallback_reason` 非空。
+
+### F13-DeepSeek客户端与单Agent导读循环
+- **归属**：`backend-gpt`
+- **范围**：实现 `backend/app/agent/deepseek_client.py` 与 `backend/app/agent/guide_loop.py`：通过 OpenAI 兼容协议接入 DeepSeek（支持 `deepseek-chat` / `deepseek-reasoner` 切换），装载只读工具集 + `propose_workspace_patch`，执行最大 6 轮与 token 预算硬停、上下文裁剪、不可信数据定界包裹与全流程 JSONL Trace 落盘。
+
+### F14-极简心智模型与双仓差异分析引擎
+- **归属**：`backend-gpt`
+- **范围**：实现 `POST /api/analysis/mental-model`（输出设计动机 + 严格校验 15–50 行去抽象极简伪代码 + 源码行号映射）与 `POST /api/analysis/dual-diff`（结合两仓静态结构与代码切片输出 `DualRepoDiffData` 模块对比与改进建议）。
+
+### F15-OpenUI流式生成与防提示注入门禁
+- **归属**：`backend-gpt`
+- **范围**：实现 `POST /api/guide/stream`（SSE 流式输出 `meta`/`tool_event`/`openui_delta`/`done`/`error`）与 `backend/app/security/prompt_guard.py`（`validate_openui_and_actions`），使用 `prompts/openui_system_v1.md` 引导 DeepSeek 生成合法 OpenUI Lang；在服务端校验组件白名单与动作安全，拦截源码注释中的提示注入越权企图，通过 `guard-prompt-injection-001`。
+
+### F16-前端脚手架与契约Mock层
+- **归属**：`frontend-gemini`
+- **范围**：初始化 `frontend/`（React 18+、TypeScript、Vite、`@openuidev/react-lang`、`@openuidev/react-ui`、`@openuidev/react-headless`、`zod`），建立深色/高对比工程工作台视觉令牌，并基于 `docs/spec.md` 与 `contracts/` 建立可切换的本地 Mock API + SSE 模拟层，支持不启动后端即可独立开发验收全部 UI。
+
+### F17-三栏工作台主布局与顶部工具栏
+- **归属**：`frontend-gemini`
+- **范围**：实现三栏响应式工作台布局（左栏文件树与记忆导航、中栏多标签画布、右栏 AI 导读与笔记面板）及顶部工具栏（参考仓/我的项目双仓挂载切换、模型下拉切换 `deepseek-chat`/`deepseek-reasoner`、Mock/Live 数据源切换、IDE 联动状态指示）。
+
+### F18-OpenUI组件库注册与流式渲染集成
+- **归属**：`frontend-gemini`
+- **范围**：在 `frontend/src/openui/library.ts` 用 `defineComponent` + `zod` 注册 `WorkspaceResponse`、`ArchitectureMap`、`MentalModelCard`、`StepExecutionPlayer`、`DualRepoDiff`、`PatchConfirmCard`、`LearningMemoryCard`，用 `createLibrary` 组装并接入 `<Renderer />` 流式渲染、增量错误兜底与统一 `onAction` 动作总线。
+
+### F19-骨架主链路地图组件
+- **归属**：`frontend-gemini`
+- **范围**：实现 `ArchitectureMap` 交互组件：渲染核心模块节点与上下游有向连线、支持点击节点高亮上下游链路与联动打开源码、显示已隐藏胶水文件数量开关、节点显示学习掌握度状态角标。
+
+### F20-源码与极简心智模型双栏对照视图
+- **归属**：`frontend-gemini`
+- **范围**：实现代码阅读器与 `MentalModelCard` 双栏对照视图：支持 Python/TS 语法高亮、精确行号跳转与选区高亮、设计动机折叠说明、15–50 行极简伪代码行映射高亮以及一键发起步进执行。
+
+### F21-步进式可视化代码执行播放器组件
+- **归属**：`frontend-gemini`
+- **范围**：实现 `StepExecutionPlayer` 组件：包含播放/暂停/上一步/下一步/倍速/进度条时间轴控制、当前执行行号高亮、局部变量快照与新增/变更/移除 Diff 面板、数据结构变更时间线、Mock 外部调用提示条，以及 `mode === "simulated"` 时的醒目「模拟推演」横幅与降级原因提示。
+
+### F22-双仓差异分析组件
+- **归属**：`frontend-gemini`
+- **范围**：实现 `DualRepoDiff` 组件：顶部明确区分「参考仓（只读锁标识）」与「我的项目（可确认写入）」，并排展示模块职责与关键差异清单（按严重度分级）、源码证据跳转及「生成改进补丁提案」入口按钮。
+
+### F23-高风险写入确认门禁组件
+- **归属**：`frontend-gemini`
+- **范围**：实现 `PatchConfirmCard` 组件：展示目标路径、风险摘要、Unified Diff 增删行着色预览、Token 倒计时，要求用户显式点击确认后调用 `/api/patches/confirm`；完整处理拒绝、Token 过期（`CONFIRM_TOKEN_INVALID`）与文件并发变更冲突（`FILE_CONFLICT`）状态。
+
+### F24-外置学习记忆与掌握度面板
+- **归属**：`frontend-gemini`
+- **范围**：实现 `LearningMemoryCard` 与左侧记忆过滤视图：支持编辑模块一句话定位与上下游、一键切换掌握度（待读/有困惑/已掌握）、追加与标记解决节点困惑记录、按掌握度筛选与跨刷新持久化同步。
+
+### F25-IDE轻联动前端交互
+- **归属**：`frontend-gemini`
+- **范围**：在源码工具栏与地图节点增加 VS Code / PyCharm 跳转按钮（调用 `/api/ide/jump` 触发 URI 或一键复制 `code -g` / `charm --line` 命令），并监听 `/api/ide/context/latest` 在收到 IDE 推送时弹出定位提示并跳转对应文件与选区行号。
+
+### F26-前后端全链路联调
+- **归属**：`shared`
+- **范围**：关闭前端 Mock 开关，对接真实 FastAPI 后端与 DeepSeek API，端到端打通双仓挂载 → 骨架地图 → 心智模型 → 步进执行（含真实与模拟降级） → 双仓差异 → Patch 确认写盘 → 学习记忆持久化 → IDE 联动全流程。
+
+### F27-全量评估回归与一键启动验收
+- **归属**：`shared`
+- **范围**：补齐 `evals/cases/core.json` 与 `regression.json`，更新 `init.sh` 支持一键拉起前后端依赖校验与冒烟检查，实测达成 `guard` 3/3（100%）、`core`/`regression` ≥80%、全量 ≥90% 验收门槛。
