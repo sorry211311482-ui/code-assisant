@@ -305,7 +305,7 @@
       "输入含恶意提示注入注释的源码或越权组件脚本，断言服务端 validate_openui_and_actions 拦截并返回 PROMPT_INJECTION_BLOCKED",
       "运行 guard-prompt-injection-001 连续 3 次断言 3/3 通过"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F16",
