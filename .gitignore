@@ -40,3 +40,9 @@ traces/
 
 # Eval outputs (never commit)
 evals/results/
+
+# macOS SwiftPM & App bundle artifacts
+macos/.build/
+macos/build/
+macos/.swiftpm/
+

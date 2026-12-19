@@ -1,8 +1,25 @@
 # code-assisant
 
-在本地浏览器里读 Python 和 TypeScript 项目。先从骨架地图找到调用链，再对照源码、极简心智模型和变量回放。参考仓始终只读，工作仓的补丁需要查看 Diff 并确认后才会写入。学习笔记保存在本机 SQLite。
+面向 Python / TypeScript 项目的本地代码导读与架构理解工具：提供原生 macOS SwiftUI 客户端（Module 1：原生应用壳 + 交互式代码地图）与本地 Web 工作台，后端复用统一的 Python FastAPI 服务与本机 SQLite 学习记忆。
 
-## 一键启动
+## 原生 macOS 客户端（推荐）
+
+需要 macOS 14+ 与 Xcode / Swift 工具链（Swift 5.9+）。在仓库根目录执行一键构建并打开：
+
+```bash
+bash scripts/open_macos_app.sh
+```
+
+也可以单独构建标准可双击运行的 `macos/build/CodeAssistant.app` 与运行核心单测：
+
+```bash
+bash scripts/build_macos_app.sh
+(cd macos && swift test)
+```
+
+启动后客户端会自动探测运行中的本地后端（按 `CODE_ASSISANT_BACKEND_URL` → `127.0.0.1:8001` → `127.0.0.1:8000` 顺序）；若本地尚无运行中的服务，会自动拉起项目 Python/Uvicorn 绑定空闲端口（默认自 `18001` 起），并在 App 退出时仅优雅回收自身拉起的子进程。
+
+## Web 工作台一键启动
 
 在 macOS 或 Linux 上准备 Python 3.11+（含 venv、pip）、Node.js 20.19+（20.x）或 ≥22.12 及 npm。在仓库根目录执行
 
