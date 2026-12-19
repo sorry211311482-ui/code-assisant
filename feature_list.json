@@ -195,7 +195,7 @@
       "运行含模拟 LLM/HTTP 调用的 Python 片段，断言被自动拦截并记录在 mocked_calls 中，不产生真实外网请求",
       "运行死循环与危险调用片段，断言 guard-sandbox-timeout-001 与 guard-sandbox-danger-001 连续 3/3 通过"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F11",
