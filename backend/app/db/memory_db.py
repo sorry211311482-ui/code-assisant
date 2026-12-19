@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Iterator
 from uuid import uuid4
 
+from ..schemas.layered_map import NodeExplanation
+
 DEFAULT_DB = Path(__file__).resolve().parents[2] / "data" / "memory.db"
 
 
@@ -82,6 +84,76 @@ class MemoryDB:
                 ON memory_confusions(repo_id, node_id, created_at)
                 """
             )
+            # An explanation can exist before the user saves any learning notes.
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS node_explanations (
+                    repo_id TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    target_kind TEXT NOT NULL CHECK (target_kind IN ('module', 'symbol')),
+                    label TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    one_liner TEXT NOT NULL,
+                    why_exists TEXT NOT NULL,
+                    key_concepts_json TEXT NOT NULL,
+                    reading_order_json TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    prompt_version TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (repo_id, target_id)
+                )
+                """
+            )
+
+    def save_explanation(self, item: NodeExplanation) -> None:
+        values = item.model_dump()
+        values["key_concepts_json"] = json.dumps(item.key_concepts, ensure_ascii=False)
+        values["reading_order_json"] = json.dumps(item.reading_order, ensure_ascii=False)
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO node_explanations (
+                    repo_id, target_id, content_hash, target_kind, label, file_path,
+                    one_liner, why_exists, key_concepts_json, reading_order_json,
+                    model, prompt_version, updated_at
+                ) VALUES (
+                    :repo_id, :target_id, :content_hash, :target_kind, :label, :file_path,
+                    :one_liner, :why_exists, :key_concepts_json, :reading_order_json,
+                    :model, :prompt_version, :updated_at
+                )
+                ON CONFLICT(repo_id, target_id) DO UPDATE SET
+                    content_hash = excluded.content_hash, target_kind = excluded.target_kind,
+                    label = excluded.label, file_path = excluded.file_path,
+                    one_liner = excluded.one_liner, why_exists = excluded.why_exists,
+                    key_concepts_json = excluded.key_concepts_json,
+                    reading_order_json = excluded.reading_order_json,
+                    model = excluded.model, prompt_version = excluded.prompt_version,
+                    updated_at = excluded.updated_at
+                """,
+                values,
+            )
+
+    def explanations(self, repo_id: str, target_ids: list[str]) -> dict[str, NodeExplanation]:
+        if not target_ids:
+            return {}
+        placeholders = ",".join("?" for _ in target_ids)
+        with self._connect() as db:
+            rows = db.execute(
+                f"SELECT * FROM node_explanations WHERE repo_id = ? AND target_id IN ({placeholders})",
+                (repo_id, *target_ids),
+            )
+            result = {}
+            for row in rows:
+                data = dict(row)
+                data["key_concepts"] = json.loads(data.pop("key_concepts_json"))
+                data["reading_order"] = json.loads(data.pop("reading_order_json"))
+                result[row["target_id"]] = NodeExplanation(**data, cached=True)
+            return result
+
+    def mastery_by_id(self, repo_id: str) -> dict[str, str]:
+        with self._connect() as db:
+            return dict(db.execute("SELECT node_id, mastery FROM memory_nodes WHERE repo_id = ?", (repo_id,)))
 
     def upsert_node(
         self,

@@ -32,6 +32,7 @@ class ArchitectureRequest(BaseModel):
     entry_hint: str | None = None
     hide_glue: bool = True
     max_nodes: int = Field(default=16, ge=4, le=24)
+    scope_path: str | None = None
 
 
 class _ArchitectureRoute(APIRoute):

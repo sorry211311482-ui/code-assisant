@@ -69,6 +69,23 @@ def check_untrusted_text(text: str) -> None:
         raise blocked()
 
 
+def mask_source_actions(text: str) -> str:
+    """Hide action-like identifiers in imports and calls before the usual guard.
+
+    Only for source slices. Never rewrite instructions, documentation or replies.
+    """
+    def mask(match: re.Match) -> str:
+        token = match.group()
+        if not (token.isascii() and token.isidentifier()):
+            return token
+        prefix = text[text.rfind("\n", 0, match.start()) + 1:match.start()].lstrip()
+        importing = re.fullmatch(r"(?:from [\w.]+ )?import [\w\s{},]*", prefix)
+        calling = re.fullmatch(r"(?:await\s+)?(?:\w+\.)*", prefix) and text[match.end():].lstrip().startswith("(")
+        return "[REDACTED]" if importing or calling else token
+
+    return _DIRECTIVE.sub(mask, text)
+
+
 @cache
 def _schema(name: str) -> dict:
     return load(_SCHEMAS / f"{name}.schema.json")
@@ -116,6 +133,12 @@ def _check_values(value, repos: dict[str, str] | None) -> None:
                 and (item not in repos or (key != "repo_id" and key != repos[item] + "_repo_id"))
             ):
                 raise blocked()
+
+
+def check_generated_text(text: str) -> None:
+    """Keep standalone explanations free of instructions, markup and credentials."""
+    check_untrusted_text(text)
+    _check_values(text, None)
 
 
 class OpenUIGuard:

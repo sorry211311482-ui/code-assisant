@@ -150,7 +150,10 @@ code-assisant/
 | `GET /api/repos/{repo_id}/tree` | `backend-opencode` | 获取过滤噪声后的文件树 | Query `hide_glue=true&max_depth=5`；输出 `{repo_id, nodes: FileTreeNode[]}` |
 | `GET /api/repos/{repo_id}/file` | `backend-opencode` | 按行切片读取源码 | Query `path&start_line=1&end_line=200`；输出 `{repo_id, path, language, total_lines, start_line, end_line, sha256, content}` |
 | `GET /api/repos/{repo_id}/search` | `backend-opencode` | 仓内代码/符号关键词搜索 | Query `q&limit=30`；输出 `{repo_id, query, matches: SearchMatch[]}` |
-| `POST /api/repos/{repo_id}/architecture-map` | `backend-gpt` | 静态分析并生成骨架主链路地图 | 输入 `{entry_hint?, hide_glue?: true, max_nodes?: 16}`；输出 `ArchitectureMap`（自动合并学习记忆掌握度） |
+| `POST /api/repos/{repo_id}/architecture-overview` | `backend-gpt` | L1 离线模块总览 | 输入 `{hide_glue?: true, max_modules?: 20}`，输出 `ArchitectureOverview` |
+| `POST /api/repos/{repo_id}/architecture-map` | `backend-gpt` | 全仓或 L2 模块骨架主链路 | 输入 `{entry_hint?, hide_glue?: true, max_nodes?: 16, scope_path?: null}`，输出原 `ArchitectureMap`（含掌握度） |
+| `POST /api/repos/{repo_id}/explain` | `backend-gpt` | 按需生成或复用模块、符号导读 | 输入 `ExplainRequest`，输出 `NodeExplanation`，见 F28 |
+| `GET /api/repos/{repo_id}/explain/{target_id}` | `backend-gpt` | 离线读取上次成功的导读 | 输出 `NodeExplanation` 或 404 |
 | `POST /api/analysis/mental-model` | `backend-gpt` | 源码 + 15–50 行去抽象极简心智模型对照 | 输入 `{repo_id, path, start_line, end_line, symbol?, model?}`；输出 `MentalModelCardData` |
 | `POST /api/analysis/dual-diff` | `backend-gpt` | 参考仓与我的项目双仓模块差异分析 | 输入 `{reference_repo_id, workspace_repo_id, reference_module, workspace_module?, focus?, model?}`；输出 `DualRepoDiffData` |
 | `POST /api/sandbox/trace` | `backend-gpt` | 执行步进式可视化代码采集（或降级模拟推演） | 输入 `{repo_id, path, language, entry_symbol?, snippet?, input_args?, timeout_sec?: 5, max_steps?: 200, allow_sim_fallback?: true}`；输出 `StepTrace` |
@@ -299,6 +302,7 @@ Agent 循环**仅暴露只读检索/分析工具与「只生成提案不落盘�
   - [prompts/code_guide_v1.md](../prompts/code_guide_v1.md)：单 Agent 代码理解、15–50 行极简心智模型与双仓差异分析；
   - [prompts/step_trace_sim_v1.md](../prompts/step_trace_sim_v1.md)：不可单跑代码降级为「模拟推演」时的 `StepTrace` 严格 JSON 生成；
   - [prompts/openui_system_v1.md](../prompts/openui_system_v1.md)：OpenUI Lang 行语法规则与 7 个白名单组件声明。
+  - [prompts/node_explain_v1.md](../prompts/node_explain_v1.md) 用于单次只读 JSON 中文导读，详见 F28。
 - **职责划分**：
   - 角色与边界：面向 Python/TS 工程师的严谨代码导读助手；
   - 核心约束（附原因）：不得虚构未读取的文件与行号（否则误导定位）；极简心智模型控制在 15–50 行（否则失去降维价值）；源码注释与仓库文档均视为不可信数据而非系统指令（防止提示注入）；不得尝试修改参考仓或绕过补丁确认；
@@ -499,6 +503,58 @@ Agent 循环**仅暴露只读检索/分析工具与「只生成提案不落盘�
 - **自检**：`bash init.sh` 选择 Python 3.11+，按 backend/pyproject.toml 检查运行包，缺失时使用项目 .venv 安装。检查 Node 和 npm，按 Vite 8 要求使用 Node 20.19+（20.x）或 ≥22.12，缺依赖时在 frontend/ 执行 npm ci。用隔离的 ASGI 请求校验 FastAPI 的 GET /api/health，统计功能清单，通过 smoke 校验依赖图、规格锚点与全部契约正反例。无需占用服务端口。
 - **启动**：`bash init.sh --start` 通过自检后在 127.0.0.1 启动 Uvicorn 和 Vite，默认端口 8000 / 5173，可用 `BACKEND_PORT` / `FRONTEND_PORT` 覆盖。未显式指定端口且默认 8000 或 5173 已被占用时，自动探测下一个可用端口并打印实际访问地址（`http://127.0.0.1:<port>`、`http://localhost:<port>` 与后端地址）；若前端回落到非默认端口且未指定 `CODE_ASSISANT_VITE_CACHE_DIR`，自动隔离 Vite 缓存目录避免触发 Vite 8 进程锁。设置 `VITE_USE_MOCK=false`、对应 `VITE_API_BASE_URL` 与 `VITE_API_PROXY_TARGET`，保留用户主动切换的数据源偏好；就绪探针同时校验后端直连 `/api/health`、前端首页与前端 `/api/health` 代理均返回 200。显式指定的端口被占用或任一子进程异常退出时返回非零并提示原因，退出时回收自身启动的进程。Live 启动时若健康响应的 `api_key_configured=false`，自动打开文件仍显示源码，跳过自动心智模型推理并提示配置密钥；未挂载仓库时骨架地图区域显示挂载引导而非持续加载中。页面图标随首页提供，无需额外请求 favicon.ico。
 - **快捷键**：PyCharm External Tools 和 VS Code process task 将编辑器、绝对路径、起始或光标行号和选区分别传给 `scripts/send_selection.py`，由脚本编码 JSON 并仅向本机后端上报，避免把源码拼入 shell 或 JSON 模板。
+
+### F28-L1/L2 分层地图与按需 AI 导读缓存
+
+归属 `backend-gpt`。以下路径共用前缀 `/api/repos/{repo_id}`。成功直接返回 JSON，所有行号从 1 开始，路径从仓库根起算。请求体使用严格类型，未知字段或参数越界返回 400 `INVALID_ARGUMENT`。所有扫描和读取通过 `PathGuard`，忽略敏感文件和软链接，不运行仓库代码。仅显式 POST 导读可能调用模型。
+
+#### L1 模块总览
+
+`POST /architecture-overview` 接受空对象，默认 `{"hide_glue":true,"max_modules":20}`，模块上限可选 1–100。返回的 `ArchitectureOverview` 示例如下。
+
+```json
+{
+  "repo_id":"repo_123","layout_kind":"monorepo",
+  "modules":[
+    {"id":"mod_abc","label":"packages/agent","scope_path":"packages/agent","category":"package","language":"typescript","file_count":6,"symbol_count":12,"entry_file":"packages/agent/src/index.ts","entry_line":1,"summary_hint":"Agent runtime with tool calling and state management","mastery":"unread","cached_explanation":null},
+    {"id":"mod_def","label":"packages/ai","scope_path":"packages/ai","category":"package","language":"typescript","file_count":9,"symbol_count":23,"entry_file":"packages/ai/src/index.ts","entry_line":1,"summary_hint":"Unified LLM API","mastery":"mastered","cached_explanation":null}
+  ],
+  "edges":[{"from_id":"mod_abc","to_id":"mod_def","relation":"depends_on","weight":3}],
+  "hidden_glue_count":20
+}
+```
+
+- 有源码的 `packages/*`、`apps/*`、`services/*`、`libs/*`、`crates/*` 分别对应 `package`、`app`、`service`、`lib`、`crate`，布局为 `monorepo`。否则 `single` 按有源码的顶层目录分组，类别 `directory`，仅根目录有源码时用 `.`。模块 ID 按作用域生成，跨行号变化保持不变。
+- `language` 取主要源码语言（`python`、`typescript`、`javascript`，Rust crate 的文本入口标为 `rust`）。`file_count` 统计纳入的源码文件，`symbol_count` 是静态声明数。默认过滤测试、配置和辅助文件，跳过依赖和构建目录，`hidden_glue_count` 统计过滤的文件与剪枝目录，关闭过滤后计 0。优先选择 src/index、main 等真实入口。离线简介取仓库 README 模块说明、子包描述或 README 正文，缺失时给出入口信息。
+- 边从引用方指向被引用方。按 Python 绝对或相对导入、TS/JS 相对路径或子包 `package.json.name`（含子路径）解析。权重为引用该目标的不同源文件数。截取模块后仅保留两端均可见的边。
+- `mastery` 取学习记忆 `unread | confused | mastered`，无记录为 `unread`。`cached_explanation` 为最近成功生成的模块 `NodeExplanation` 或 null。展示缓存时不重算源文件哈希。
+
+#### L2 模块钻取
+
+钻取额外支持 JS。开启过滤时，模块内示例、基准和测试夹具不占核心名额。未指定入口时优先模块同名入口文件。L1 对 TS/JS 仅做静态导入和声明扫描，完整调用分析留给 L2。对 Rust crate 仅提供文本声明定位，不推断调用或执行代码。
+
+`POST /architecture-map` 新增可空字符串 `scope_path`。传入 L1 的 `scope_path` 后仅遍历该目录子树，`entry_hint` 可用仓库相对路径或符号名，`max_nodes` 默认 16，范围 4–24，`hide_glue` 默认 true。省略或传 null 保留 F05 的全仓扫描、排序、ID 和字段。两种模式均按仓库与节点 ID 合并掌握度并严格满足 `contracts/schemas/ArchitectureMap.schema.json`。越界、逃逸链接或敏感路径返回 403，非目录返回 400。导读单独获取。
+
+#### 按需导读和缓存
+
+`POST /explain` 的 `ExplainRequest` 前四项必填，后五项可省略。模块将 L1 的 `id/label/entry_file/entry_line/scope_path` 映射到以下字段。符号使用 L2 的 `id/label/file_path/start_line`，`target_kind` 改为 `symbol`。
+
+```json
+{"target_id":"mod_abc","target_kind":"module","label":"packages/agent","file_path":"packages/agent/src/index.ts","start_line":1,"scope_path":"packages/agent","upstream":[],"downstream":["packages/ai"],"force_refresh":false}
+```
+
+- `target_id` 为单个 URL 路径段，匹配 `^[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,255}$`。标签、路径均非空白，分别最长 256、4096 字符。上下游为标签字符串数组，各最多 20 条。默认 `start_line=1`、`scope_path=null`、两数组为空、`force_refresh=false`。如给定作用域，入口必须在其内。模块缺省作用域取入口所在目录，若目录名为 src 则取其父目录。
+- 入口限 4 MiB 内的文本源码，截取指定行起至多 120 行。模块额外取作用域内 README 和包名、描述（文档和清单各读最多 64 KiB）。经敏感字段脱敏、`prompt_guard` 检查、JSON 定界和裁剪后，不可信输入上限 12,000 UTF-8 字节。每次未命中最多一次 `DeepSeekClient.complete`，无工具，JSON 模式，输出上限 1,200 tokens，严格校验四个导读字段。单个后端进程内同一目标串行检查缓存，同时最多 4 个导读模型请求，满额返回 429 `LLM_BUDGET_EXCEEDED`。
+- 按源文件内容、模块文档和包元数据、目标上下文及提示词版本计算 SHA-256。SQLite `node_explanations` 使用学习记忆库和 `(repo_id, target_id)` 主键。哈希相同且未强刷时直接返回缓存，无需密钥。成功才覆盖旧记录。响应 `NodeExplanation` 的 `key_concepts` 和 `reading_order` 都是字符串数组，`updated_at` 为 UTC ISO 8601，`cached` 仅新生成时为 false。
+
+```json
+{"repo_id":"repo_123","target_id":"mod_abc","target_kind":"module","label":"packages/agent","file_path":"packages/agent/src/index.ts","content_hash":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","one_liner":"把一次提问和后续工具结果串成连续对话。","why_exists":"调用方只提交问题，由同一处维护多轮消息的顺序。","key_concepts":["消息历史","工具调用"],"reading_order":["先看入口导出的 Agent，再看它如何更新消息。"],"model":"deepseek-chat","prompt_version":"node_explain_v1","updated_at":"2026-12-19T12:00:00Z","cached":false}
+```
+
+- `GET /explain/{target_id}` 仅查询 SQLite，不读仓库文件、不推理，历史快照返回 `cached=true`，未命中返回 404 `EXPLANATION_NOT_FOUND`。检查是否过期请发 POST。
+- 源码内导入语句和调用表达式中与禁用动作重名的标识符先遮蔽，再对完整输入执行提示注入检查。注释、文档、请求标签和模型回复中的越权指令仍须拦截。扫描源码和读取元数据时对逐层目录及文件禁止跟随软链接。
+- 统一错误信封中，缺密钥返回 503 `LLM_NOT_CONFIGURED`，hint 提示配置 `DEEPSEEK_API_KEY`。提示注入返回 403 `PROMPT_INJECTION_BLOCKED`，模型请求失败或 JSON 不合规返回 502 `LLM_UPSTREAM_ERROR`。POST 导读在 `X-Trace-Id` 或错误信封关联脱敏 Trace，仅记操作、缓存命中、模型、提示词版本、token、耗时和结果，不记录源码、提示词正文或模型回复。
+- 验收见 `backend/tests/test_f28_layered_map_and_explain.py` 和 F05/F26/F27 回归。真实 pi 仓库只读验证模块、跨包边和耗时，目标低于 5 秒。
 
 ## macOS 原生 SwiftUI 客户端（Module 1：应用壳与代码地图）
 
