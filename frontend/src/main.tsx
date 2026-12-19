@@ -4,6 +4,7 @@ import { ThemeProvider } from "@openuidev/react-ui";
 import "@openuidev/react-ui/index.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/workbench.css";
 import { App } from "./App";
 
 const rootEl = document.getElementById("root");

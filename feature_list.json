@@ -337,7 +337,7 @@
       "在顶部工具栏明确展示参考仓 🔒 只读徽标、我的项目 ✏️ 确认写徽标与 deepseek-chat / deepseek-reasoner 模型选择器",
       "验证切换活跃仓库时左栏文件树与记忆列表同步刷新"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F18",

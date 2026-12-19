@@ -1,799 +1,846 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OpenUIError } from "@openuidev/react-lang";
-import {
-  Activity,
-  AlertTriangle,
-  CheckCircle2,
-  Cpu,
-  Layers,
-  Lock,
-  PencilLine,
-  Play,
-  RefreshCw,
-  ShieldAlert,
-  Sparkles,
-  Wifi,
-  WifiOff,
-} from "lucide-react";
 import { ApiClientError, apiClient, useDataSourceMode } from "./api";
+import { CenterCanvas, type CenterCanvasSlots } from "./components/CenterCanvas";
+import { LeftSidebar, type LeftSidebarSlots } from "./components/LeftSidebar";
+import { RightGuidePanel } from "./components/RightGuidePanel";
+import { TopBar } from "./components/TopBar";
 import type {
   ErrorEnvelope,
+  FileTreeNode,
   GuideStreamEvent,
   HealthResponse,
-  RepoInfo,
+  IdeContextEvent,
+  LearningMemoryItem,
+  MountRepoRequest,
+  SearchMatch,
   SseErrorEvent,
 } from "./contracts/types";
+import { WorkbenchLayout } from "./layout/WorkbenchLayout";
+import type { OpenUIAction } from "./openui";
 import {
-  codeGuideLibrary,
-  OpenUIRenderer,
-  probeOpenUIRuntime,
-  type OpenUIAction,
-} from "./openui";
-import {
-  ALL_SEVEN_COMPONENTS_SCRIPT,
-  BROKEN_OPENUI_SCRIPT,
-  CONTRACT_STREAM_ERROR_FIXTURE,
-  CONTRACT_STREAM_EVENTS_FIXTURE,
-  UNKNOWN_COMPONENT_SCRIPT,
-} from "./openui/scenarios";
+  fileCacheKey,
+  selectActiveRepo,
+  selectActiveRepoId,
+  selectReferenceRepo,
+  selectWorkspaceRepo,
+  useWorkbenchStore,
+  workbenchStore,
+  type CenterTabId,
+} from "./state/workbenchStore";
 
-type ContractTab =
-  | "architecture"
-  | "mental_model"
-  | "step_real"
-  | "step_sim"
-  | "dual_diff"
-  | "patch_ws"
-  | "patch_ref_guard"
-  | "memory"
-  | "ide";
+export interface AppProps {
+  centerSlots?: CenterCanvasSlots;
+  leftSlots?: LeftSidebarSlots;
+}
 
-const CONTRACT_TABS: Array<{ id: ContractTab; label: string }> = [
-  { id: "architecture", label: "ArchitectureMap" },
-  { id: "mental_model", label: "MentalModelCard" },
-  { id: "step_real", label: "StepTrace (real)" },
-  { id: "step_sim", label: "StepTrace (simulated)" },
-  { id: "dual_diff", label: "DualRepoDiff" },
-  { id: "patch_ws", label: "PatchProposal (workspace)" },
-  { id: "patch_ref_guard", label: "WriteGuard (reference 403)" },
-  { id: "memory", label: "LearningMemory" },
-  { id: "ide", label: "IDE Bridge" },
-];
+function toErrorEnvelope(err: unknown, fallbackHint: string): ErrorEnvelope {
+  if (err instanceof ApiClientError) {
+    return err.envelope;
+  }
+  return {
+    error: {
+      code: "UNKNOWN_ERROR",
+      message: err instanceof Error ? err.message : String(err),
+      hint: fallbackHint,
+      trace_id: `tr_ui_${Date.now()}`,
+    },
+  };
+}
 
-export function App() {
+function findFirstFilePath(nodes: FileTreeNode[]): string | null {
+  for (const node of nodes) {
+    if (node.kind === "file") return node.path;
+    if (node.children) {
+      const nested = findFirstFilePath(node.children);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+export function App({ centerSlots, leftSlots }: AppProps = {}) {
   const { mode, isMock, toggleMode, apiBaseUrl } = useDataSourceMode();
-  const openuiProbe = useMemo(() => probeOpenUIRuntime(), []);
 
+  // Zustand 持久化工作台状态（切换 Tab 与折叠侧栏时状态保持不丢失）
+  const repos = useWorkbenchStore((s) => s.repos);
+  const referenceRepoId = useWorkbenchStore((s) => s.referenceRepoId);
+  const workspaceRepoId = useWorkbenchStore((s) => s.workspaceRepoId);
+  const activeRepoRole = useWorkbenchStore((s) => s.activeRepoRole);
+  const selectedModel = useWorkbenchStore((s) => s.selectedModel);
+  const leftTab = useWorkbenchStore((s) => s.leftTab);
+  const leftCollapsed = useWorkbenchStore((s) => s.leftCollapsed);
+  const rightCollapsed = useWorkbenchStore((s) => s.rightCollapsed);
+  const rightPanelWidth = useWorkbenchStore((s) => s.rightPanelWidth);
+  const centerTab = useWorkbenchStore((s) => s.centerTab);
+  const hideGlueFiles = useWorkbenchStore((s) => s.hideGlueFiles);
+  const fileSearchQuery = useWorkbenchStore((s) => s.fileSearchQuery);
+  const memoryMasteryFilter = useWorkbenchStore((s) => s.memoryMasteryFilter);
+  const activeFile = useWorkbenchStore((s) => s.activeFile);
+  const activeNodeId = useWorkbenchStore((s) => s.activeNodeId);
+  const tabScrollTops = useWorkbenchStore((s) => s.tabScrollTops);
+  const fileSliceCache = useWorkbenchStore((s) => s.fileSliceCache);
+  const architectureMapByRepo = useWorkbenchStore((s) => s.architectureMapByRepo);
+  const mentalModelByKey = useWorkbenchStore((s) => s.mentalModelByKey);
+  const stepTrace = useWorkbenchStore((s) => s.stepTrace);
+  const dualRepoDiff = useWorkbenchStore((s) => s.dualRepoDiff);
+  const activePatchProposal = useWorkbenchStore((s) => s.activePatchProposal);
+  const patchGuardError = useWorkbenchStore((s) => s.patchGuardError);
+  const patchConfirmResult = useWorkbenchStore((s) => s.patchConfirmResult);
+  const latestIdeContext = useWorkbenchStore((s) => s.latestIdeContext);
+  const ideJumpPreview = useWorkbenchStore((s) => s.ideJumpPreview);
+  const actionLog = useWorkbenchStore((s) => s.actionLog);
+
+  const setRepos = useWorkbenchStore((s) => s.setRepos);
+  const addMountedRepo = useWorkbenchStore((s) => s.addMountedRepo);
+  const setReferenceRepoId = useWorkbenchStore((s) => s.setReferenceRepoId);
+  const setWorkspaceRepoId = useWorkbenchStore((s) => s.setWorkspaceRepoId);
+  const setActiveRepoRole = useWorkbenchStore((s) => s.setActiveRepoRole);
+  const setSelectedModel = useWorkbenchStore((s) => s.setSelectedModel);
+  const setLeftTab = useWorkbenchStore((s) => s.setLeftTab);
+  const toggleLeftCollapsed = useWorkbenchStore((s) => s.toggleLeftCollapsed);
+  const toggleRightCollapsed = useWorkbenchStore((s) => s.toggleRightCollapsed);
+  const setRightPanelWidth = useWorkbenchStore((s) => s.setRightPanelWidth);
+  const setCenterTab = useWorkbenchStore((s) => s.setCenterTab);
+  const toggleHideGlueFiles = useWorkbenchStore((s) => s.toggleHideGlueFiles);
+  const setFileSearchQuery = useWorkbenchStore((s) => s.setFileSearchQuery);
+  const setMemoryMasteryFilter = useWorkbenchStore((s) => s.setMemoryMasteryFilter);
+  const setActiveFile = useWorkbenchStore((s) => s.setActiveFile);
+  const setActiveNodeId = useWorkbenchStore((s) => s.setActiveNodeId);
+  const setTabScrollTop = useWorkbenchStore((s) => s.setTabScrollTop);
+  const cacheFileSlice = useWorkbenchStore((s) => s.cacheFileSlice);
+  const cacheArchitectureMap = useWorkbenchStore((s) => s.cacheArchitectureMap);
+  const cacheMentalModel = useWorkbenchStore((s) => s.cacheMentalModel);
+  const setStepTrace = useWorkbenchStore((s) => s.setStepTrace);
+  const setDualRepoDiff = useWorkbenchStore((s) => s.setDualRepoDiff);
+  const setActivePatchProposal = useWorkbenchStore((s) => s.setActivePatchProposal);
+  const setPatchGuardError = useWorkbenchStore((s) => s.setPatchGuardError);
+  const setPatchConfirmResult = useWorkbenchStore((s) => s.setPatchConfirmResult);
+  const setLatestIdeContext = useWorkbenchStore((s) => s.setLatestIdeContext);
+  const setIdeJumpPreview = useWorkbenchStore((s) => s.setIdeJumpPreview);
+  const pushActionLog = useWorkbenchStore((s) => s.pushActionLog);
+  const clearActionLog = useWorkbenchStore((s) => s.clearActionLog);
+
+  const activeRepoId = useWorkbenchStore(selectActiveRepoId);
+  const activeRepo = useWorkbenchStore(selectActiveRepo);
+  const referenceRepo = useWorkbenchStore(selectReferenceRepo);
+  const workspaceRepo = useWorkbenchStore(selectWorkspaceRepo);
+
+  // 非持久化的局部异步与流状态
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [repos, setRepos] = useState<RepoInfo[]>([]);
   const [bootstrapError, setBootstrapError] = useState<ErrorEnvelope | null>(null);
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<ContractTab>("architecture");
-  const [contractPayload, setContractPayload] = useState<unknown>(null);
-  const [contractError, setContractError] = useState<ErrorEnvelope | null>(null);
-  const [loadingContract, setLoadingContract] = useState(false);
+  const [fileTree, setFileTree] = useState<FileTreeNode[]>([]);
+  const [hiddenGlueCount, setHiddenGlueCount] = useState(0);
+  const [loadingTree, setLoadingTree] = useState(false);
 
+  const [searchResults, setSearchResults] = useState<SearchMatch[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const [memories, setMemories] = useState<LearningMemoryItem[]>([]);
+  const [loadingMemories, setLoadingMemories] = useState(false);
+  const [loadingTab, setLoadingTab] = useState(false);
+
+  // 右栏 OpenUI SSE 导读状态
+  const [promptDraft, setPromptDraft] = useState("");
   const [sseEvents, setSseEvents] = useState<GuideStreamEvent[]>([]);
-  const [openuiBuffer, setOpenuiBuffer] = useState<string>("");
+  const [openuiBuffer, setOpenuiBuffer] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamError, setStreamError] = useState<SseErrorEvent["data"] | null>(null);
   const [rendererErrors, setRendererErrors] = useState<OpenUIError[]>([]);
-  const [actionLog, setActionLog] = useState<OpenUIAction[]>([]);
   const abortRef = useRef<AbortController | null>(null);
 
   const loadBootstrap = useCallback(async () => {
     setLoadingBootstrap(true);
     setBootstrapError(null);
     try {
-      const [h, r] = await Promise.all([apiClient.getHealth(), apiClient.listRepos()]);
+      const [h, repoList, ideLatest] = await Promise.all([
+        apiClient.getHealth(),
+        apiClient.listRepos(),
+        apiClient.getLatestIdeContext().catch(() => ({ event: null })),
+      ]);
       setHealth(h);
-      setRepos(r.items);
+      setRepos(repoList.items);
+      setLatestIdeContext(ideLatest.event);
     } catch (err) {
       setHealth(null);
-      setRepos([]);
-      if (err instanceof ApiClientError) {
-        setBootstrapError(err.envelope);
-      } else {
-        setBootstrapError({
-          error: {
-            code: "UNKNOWN_ERROR",
-            message: err instanceof Error ? err.message : String(err),
-            hint: "请检查控制台日志或切换至 Mock 模式。",
-            trace_id: `tr_ui_${Date.now()}`,
-          },
-        });
-      }
+      setBootstrapError(toErrorEnvelope(err, "请检查本地后端服务状态或切回 Mock 模式。"));
     } finally {
       setLoadingBootstrap(false);
     }
-  }, []);
+  }, [setLatestIdeContext, setRepos]);
 
-  const loadContractSample = useCallback(async (tab: ContractTab) => {
-    setActiveTab(tab);
-    setLoadingContract(true);
-    setContractError(null);
-    try {
-      let result: unknown;
-      switch (tab) {
-        case "architecture":
-          result = await apiClient.getArchitectureMap("repo_ref_01", { hide_glue: true });
-          break;
-        case "mental_model":
-          result = await apiClient.getMentalModel({
-            repo_id: "repo_ref_01",
-            path: "langgraph/pregel/loop.py",
-            start_line: 8,
-            end_line: 22,
-          });
-          break;
-        case "step_real":
-          result = await apiClient.runStepTrace({
-            repo_id: "repo_ref_01",
-            path: "langgraph/pregel/loop.py",
-            language: "python",
-            entry_symbol: "PregelLoop.tick",
-          });
-          break;
-        case "step_sim":
-          result = await apiClient.runStepTrace({
-            repo_id: "repo_ref_01",
-            path: "langgraph/checkpoint/base.py",
-            language: "python",
-            entry_symbol: "PostgresSaver.aput",
-            allow_sim_fallback: true,
-            force_simulated: true,
-          });
-          break;
-        case "dual_diff":
-          result = await apiClient.getDualRepoDiff({
-            reference_repo_id: "repo_ref_01",
-            workspace_repo_id: "repo_ws_01",
-            reference_module: "langgraph/pregel/loop.py",
-            workspace_module: "src/runtime/scheduler.ts",
-          });
-          break;
-        case "patch_ws":
-          result = await apiClient.proposePatch({
-            repo_id: "repo_ws_01",
-            target_path: "src/runtime/scheduler.ts",
-            new_content: "// staged writes + maxSteps guard",
-            rationale: "对齐参考仓超步屏障提交与步数硬停",
-          });
-          break;
-        case "patch_ref_guard":
-          result = await apiClient.proposePatch({
-            repo_id: "repo_ref_01",
-            target_path: "langgraph/pregel/loop.py",
-            new_content: "# should be blocked",
-            rationale: "验证参考仓只读拦截",
-          });
-          break;
-        case "memory":
-          result = await apiClient.getLearningMemory("repo_ref_01");
-          break;
-        case "ide": {
-          const [latest, vscodeJump, pycharmJump] = await Promise.all([
-            apiClient.getLatestIdeContext(),
-            apiClient.getIdeJump("repo_ref_01", "langgraph/pregel/loop.py", 15, "vscode"),
-            apiClient.getIdeJump("repo_ref_01", "langgraph/pregel/loop.py", 15, "pycharm"),
-          ]);
-          result = { latest_context: latest, jumps: { vscode: vscodeJump, pycharm: pycharmJump } };
-          break;
-        }
+  const openFileInCanvas = useCallback(
+    async (
+      repoId: string,
+      path: string,
+      startLine = 1,
+      options?: { nodeId?: string; switchTab?: boolean }
+    ) => {
+      setActiveFile({
+        repo_id: repoId,
+        path,
+        start_line: startLine,
+        node_id: options?.nodeId,
+      });
+      if (options?.switchTab !== false) {
+        setCenterTab("source_mental_model");
       }
-      setContractPayload(result);
+
+      setLoadingTab(true);
+      try {
+        const currentModel = workbenchStore.getState().selectedModel;
+        const [slice, model] = await Promise.all([
+          apiClient.readFileSlice(repoId, path, 1, 200),
+          apiClient
+            .getMentalModel({
+              repo_id: repoId,
+              path,
+              start_line: startLine,
+              end_line: Math.max(startLine + 14, 22),
+              model: currentModel,
+            })
+            .catch(() => null),
+        ]);
+        cacheFileSlice(slice);
+        if (model) {
+          cacheMentalModel(fileCacheKey(repoId, path), model);
+        }
+      } catch {
+        // 文件不存在于 mock 样例时保持优雅降级
+      } finally {
+        setLoadingTab(false);
+      }
+    },
+    [cacheFileSlice, cacheMentalModel, setActiveFile, setCenterTab]
+  );
+
+  const loadRepoWorkspaceData = useCallback(
+    async (repoId: string, hideGlue: boolean) => {
+      setLoadingTree(true);
+      setLoadingMemories(true);
+      try {
+        const [treeRes, memRes, archRes] = await Promise.all([
+          apiClient.getFileTree(repoId, { hide_glue: hideGlue, max_depth: 5 }),
+          apiClient.getLearningMemory(repoId),
+          apiClient.getArchitectureMap(repoId, { hide_glue: hideGlue }).catch(() => null),
+        ]);
+        setFileTree(treeRes.nodes);
+        setHiddenGlueCount(treeRes.hidden_glue_count ?? 0);
+        setMemories(memRes.items);
+        if (archRes) {
+          cacheArchitectureMap(repoId, archRes);
+        }
+
+        const firstFile = findFirstFilePath(treeRes.nodes);
+        const current = workbenchStore.getState().activeFile;
+        if (firstFile && (!current || current.repo_id !== repoId)) {
+          void openFileInCanvas(repoId, firstFile, 1, { switchTab: false });
+        }
+      } catch {
+        setFileTree([]);
+        setMemories([]);
+      } finally {
+        setLoadingTree(false);
+        setLoadingMemories(false);
+      }
+    },
+    [cacheArchitectureMap, openFileInCanvas]
+  );
+
+  const runStepTrace = useCallback(
+    async (options?: { simulated?: boolean; repoId?: string; filePath?: string; switchTab?: boolean }) => {
+      const targetRepoId = options?.repoId ?? activeRepoId ?? referenceRepoId ?? "repo_ref_01";
+      const targetPath =
+        options?.filePath ??
+        (options?.simulated
+          ? "langgraph/checkpoint/base.py"
+          : activeFile?.path ?? "langgraph/pregel/loop.py");
+      const language = targetPath.endsWith(".ts") || targetPath.endsWith(".tsx") ? "typescript" : "python";
+
+      if (options?.switchTab !== false) {
+        setCenterTab("step_playback");
+      }
+      setLoadingTab(true);
+      try {
+        const trace = await apiClient.runStepTrace({
+          repo_id: targetRepoId,
+          path: targetPath,
+          language,
+          allow_sim_fallback: true,
+          force_simulated: options?.simulated,
+        });
+        setStepTrace(trace);
+      } catch {
+        // ignore transient error
+      } finally {
+        setLoadingTab(false);
+      }
+    },
+    [activeFile?.path, activeRepoId, referenceRepoId, setCenterTab, setStepTrace]
+  );
+
+  const loadDualDiff = useCallback(async () => {
+    const refId = referenceRepoId ?? "repo_ref_01";
+    const wsId = workspaceRepoId ?? "repo_ws_01";
+    setLoadingTab(true);
+    try {
+      const diff = await apiClient.getDualRepoDiff({
+        reference_repo_id: refId,
+        workspace_repo_id: wsId,
+        reference_module: "langgraph/pregel/loop.py",
+        workspace_module: "src/runtime/scheduler.ts",
+        model: selectedModel,
+      });
+      setDualRepoDiff(diff);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingTab(false);
+    }
+  }, [referenceRepoId, selectedModel, setDualRepoDiff, workspaceRepoId]);
+
+  const requestPatchProposal = useCallback(
+    async (targetPath: string, suggestion: string, explicitWorkspaceRepoId?: string) => {
+      const wsId = explicitWorkspaceRepoId ?? workspaceRepoId ?? "repo_ws_01";
+      setCenterTab("patch_confirm");
+      setPatchGuardError(null);
+      setPatchConfirmResult(null);
+      setLoadingTab(true);
+      try {
+        const proposal = await apiClient.proposePatch({
+          repo_id: wsId,
+          target_path: targetPath,
+          new_content: `// ${suggestion}\n`,
+          rationale: suggestion,
+        });
+        setActivePatchProposal(proposal);
+      } catch (err) {
+        setPatchGuardError(toErrorEnvelope(err, "仅允许对我的项目（workspace）发起补丁提案。"));
+      } finally {
+        setLoadingTab(false);
+      }
+    },
+    [setActivePatchProposal, setCenterTab, setPatchConfirmResult, setPatchGuardError, workspaceRepoId]
+  );
+
+  const testReferenceWriteGuard = useCallback(async () => {
+    const refId = referenceRepoId ?? "repo_ref_01";
+    setPatchGuardError(null);
+    try {
+      await apiClient.proposePatch({
+        repo_id: refId,
+        target_path: "langgraph/pregel/loop.py",
+        new_content: "# blocked write test",
+        rationale: "验证参考仓严格只读门禁",
+      });
     } catch (err) {
-      setContractPayload(null);
-      if (err instanceof ApiClientError) {
-        setContractError(err.envelope);
-      } else {
-        setContractError({
-          error: {
-            code: "UNKNOWN_ERROR",
-            message: err instanceof Error ? err.message : String(err),
-            hint: "请检查请求参数或切换至 Mock 模式。",
-            trace_id: `tr_ui_${Date.now()}`,
+      setPatchGuardError(toErrorEnvelope(err, "参考仓严格只读。"));
+    }
+  }, [referenceRepoId, setPatchGuardError]);
+
+  const confirmPatch = useCallback(
+    async (proposalId: string, confirmToken: string) => {
+      setPatchGuardError(null);
+      try {
+        const res = await apiClient.confirmPatch({
+          proposal_id: proposalId,
+          confirm_token: confirmToken,
+          confirmed_by_user: true,
+        });
+        setPatchConfirmResult(res);
+      } catch (err) {
+        setPatchGuardError(toErrorEnvelope(err, "请重新生成 Unified Diff 提案后再确认。"));
+      }
+    },
+    [setPatchConfirmResult, setPatchGuardError]
+  );
+
+  const rejectPatch = useCallback(
+    (_proposalId: string) => {
+      setActivePatchProposal(null);
+      setPatchConfirmResult(null);
+    },
+    [setActivePatchProposal, setPatchConfirmResult]
+  );
+
+  const handleJumpIde = useCallback(
+    async (repoId: string, filePath: string, line: number, editor: "vscode" | "pycharm" = "vscode") => {
+      try {
+        const jump = await apiClient.getIdeJump(repoId, filePath, line, editor);
+        setIdeJumpPreview(jump);
+      } catch {
+        // ignore
+      }
+    },
+    [setIdeJumpPreview]
+  );
+
+  const triggerGuideStream = useCallback(
+    async (question: string) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      setSseEvents([]);
+      setOpenuiBuffer("");
+      setStreamError(null);
+      setRendererErrors([]);
+      setIsStreaming(true);
+
+      try {
+        for await (const evt of apiClient.streamGuide(
+          {
+            question,
+            reference_repo_id: referenceRepoId ?? undefined,
+            workspace_repo_id: workspaceRepoId ?? undefined,
+            active_file: activeFile?.path,
+            active_node_id: activeNodeId ?? undefined,
+            model: selectedModel,
           },
-        });
-      }
-    } finally {
-      setLoadingContract(false);
-    }
-  }, []);
-
-  const runOpenUIStream = useCallback(async (simulateError = false) => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setSseEvents([]);
-    setOpenuiBuffer("");
-    setStreamError(null);
-    setRendererErrors([]);
-    setIsStreaming(true);
-
-    try {
-      for await (const evt of apiClient.streamGuide(
-        {
-          question: "拆解 LangGraph PregelLoop 的主链路与极简心智模型",
-          reference_repo_id: "repo_ref_01",
-          workspace_repo_id: "repo_ws_01",
-          active_file: "langgraph/pregel/loop.py",
-          model: "deepseek-chat",
-        },
-        {
-          signal: controller.signal,
-          chunkDelayMs: 35,
-          simulateInjectionError: simulateError,
-        }
-      )) {
-        setSseEvents((prev) => [...prev, evt]);
-        if (evt.event === "openui_delta") {
-          setOpenuiBuffer((prev) => prev + evt.data.delta);
-        } else if (evt.event === "error") {
-          setStreamError(evt.data);
-        }
-      }
-    } catch (err) {
-      if ((err as DOMException)?.name === "AbortError") return;
-      if (err instanceof ApiClientError) {
-        setStreamError({
-          code: err.envelope.error.code,
-          message: err.envelope.error.message,
-          trace_id: err.envelope.error.trace_id,
-        });
-      } else {
-        setStreamError({
-          code: "STREAM_ERROR",
-          message: err instanceof Error ? err.message : String(err),
-          trace_id: `tr_ui_${Date.now()}`,
-        });
-      }
-    } finally {
-      setIsStreaming(false);
-    }
-  }, []);
-
-  const replayScriptChunked = useCallback(async (script: string, chunkSize = 180) => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setSseEvents([]);
-    setOpenuiBuffer("");
-    setStreamError(null);
-    setRendererErrors([]);
-    setIsStreaming(true);
-
-    try {
-      for (let offset = 0; offset < script.length; offset += chunkSize) {
-        if (controller.signal.aborted) return;
-        const delta = script.slice(offset, offset + chunkSize);
-        setSseEvents((prev) => [...prev, { event: "openui_delta", data: { delta } }]);
-        setOpenuiBuffer((prev) => prev + delta);
-        await new Promise((resolve) => setTimeout(resolve, 12));
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsStreaming(false);
-      }
-    }
-  }, []);
-
-  const replayFixtureEvents = useCallback(async (events: GuideStreamEvent[]) => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setSseEvents([]);
-    setOpenuiBuffer("");
-    setStreamError(null);
-    setRendererErrors([]);
-    setIsStreaming(true);
-
-    try {
-      for (const evt of events) {
-        if (controller.signal.aborted) return;
-        setSseEvents((prev) => [...prev, evt]);
-        if (evt.event === "openui_delta") {
-          // 细粒度切片模拟流式半包渲染
-          const text = evt.data.delta;
-          for (let i = 0; i < text.length; i += 64) {
-            if (controller.signal.aborted) return;
-            setOpenuiBuffer((prev) => prev + text.slice(i, i + 64));
-            await new Promise((resolve) => setTimeout(resolve, 10));
+          {
+            signal: controller.signal,
+            chunkDelayMs: 25,
           }
-        } else if (evt.event === "error") {
-          setStreamError(evt.data);
+        )) {
+          setSseEvents((prev) => [...prev, evt]);
+          if (evt.event === "openui_delta") {
+            setOpenuiBuffer((prev) => prev + evt.data.delta);
+          } else if (evt.event === "error") {
+            setStreamError(evt.data);
+          }
         }
-        await new Promise((resolve) => setTimeout(resolve, 12));
+      } catch (err) {
+        if ((err as DOMException)?.name === "AbortError") return;
+        const env = toErrorEnvelope(err, "请检查后端 /api/guide/stream 或切回 Mock 模式。");
+        setStreamError({
+          code: env.error.code,
+          message: env.error.message,
+          trace_id: env.error.trace_id,
+        });
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsStreaming(false);
+        }
       }
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsStreaming(false);
-      }
-    }
+    },
+    [activeFile?.path, activeNodeId, referenceRepoId, selectedModel, workspaceRepoId]
+  );
+
+  const handleStopStream = useCallback(() => {
+    abortRef.current?.abort();
+    setIsStreaming(false);
   }, []);
 
-  const handleOpenUIAction = useCallback((action: OpenUIAction) => {
-    setActionLog((prev) => [action, ...prev].slice(0, 12));
-  }, []);
+  const handleSendPrompt = useCallback(
+    (question: string) => {
+      setPromptDraft("");
+      void triggerGuideStream(question);
+    },
+    [triggerGuideStream]
+  );
 
+  // 统一 OpenUI onAction 分发到工作台核心能力
+  const handleOpenUIAction = useCallback(
+    (action: OpenUIAction) => {
+      pushActionLog(action);
+
+      switch (action.type) {
+        case "select_node": {
+          const targetRepo = activeRepoId ?? referenceRepoId ?? "repo_ref_01";
+          setActiveNodeId(action.params.node_id);
+          void openFileInCanvas(targetRepo, action.params.file_path, action.params.start_line, {
+            nodeId: action.params.node_id,
+            switchTab: true,
+          });
+          break;
+        }
+        case "open_source": {
+          void openFileInCanvas(
+            action.params.repo_id,
+            action.params.file_path,
+            action.params.start_line,
+            { switchTab: true }
+          );
+          break;
+        }
+        case "run_step_trace": {
+          void runStepTrace({
+            repoId: action.params.repo_id,
+            filePath: action.params.file_path,
+            switchTab: true,
+          });
+          break;
+        }
+        case "open_diff_pair": {
+          setCenterTab("dual_diff");
+          void loadDualDiff();
+          break;
+        }
+        case "request_patch_proposal": {
+          void requestPatchProposal(
+            action.params.target_path,
+            action.params.suggestion,
+            action.params.workspace_repo_id
+          );
+          break;
+        }
+        case "confirm_patch": {
+          setCenterTab("patch_confirm");
+          void confirmPatch(action.params.proposal_id, action.params.confirm_token);
+          break;
+        }
+        case "reject_patch": {
+          rejectPatch(action.params.proposal_id);
+          break;
+        }
+        case "jump_ide": {
+          void handleJumpIde(
+            action.params.repo_id,
+            action.params.file_path,
+            action.params.line,
+            action.params.editor ?? "vscode"
+          );
+          break;
+        }
+        case "ask_about_step": {
+          void triggerGuideStream(
+            `请详细解释 trace ${action.params.trace_id} 第 ${action.params.step_index} 步的变量变化原因`
+          );
+          break;
+        }
+        case "update_mastery": {
+          const existing = memories.find((m) => m.node_id === action.params.node_id);
+          void apiClient
+            .upsertLearningMemory(action.params.repo_id, action.params.node_id, {
+              module_title: existing?.module_title ?? action.params.node_id,
+              file_path: existing?.file_path,
+              one_liner: existing?.one_liner ?? "已通过 OpenUI 卡片更新掌握度",
+              upstream: existing?.upstream ?? [],
+              downstream: existing?.downstream ?? [],
+              mastery: action.params.mastery,
+            })
+            .then(() => apiClient.getLearningMemory(action.params.repo_id))
+            .then((res) => setMemories(res.items))
+            .catch(() => {});
+          break;
+        }
+        case "add_confusion": {
+          void apiClient
+            .addConfusion(action.params.repo_id, action.params.node_id, {
+              question: action.params.question,
+            })
+            .then(() => apiClient.getLearningMemory(action.params.repo_id))
+            .then((res) => setMemories(res.items))
+            .catch(() => {});
+          break;
+        }
+      }
+    },
+    [
+      activeRepoId,
+      confirmPatch,
+      handleJumpIde,
+      loadDualDiff,
+      memories,
+      openFileInCanvas,
+      pushActionLog,
+      referenceRepoId,
+      rejectPatch,
+      requestPatchProposal,
+      runStepTrace,
+      setActiveNodeId,
+      setCenterTab,
+      triggerGuideStream,
+    ]
+  );
+
+  // 启动与数据源切换时加载基础信息
   useEffect(() => {
     void loadBootstrap();
-    void loadContractSample("architecture");
-    if (isMock) {
-      void runOpenUIStream(false);
-    }
     return () => {
       abortRef.current?.abort();
     };
-  }, [isMock, loadBootstrap, loadContractSample, runOpenUIStream]);
+  }, [isMock, loadBootstrap]);
 
-  const allOpenUIOk =
-    openuiProbe.reactLangReady &&
-    openuiProbe.reactUiReady &&
-    openuiProbe.reactHeadlessReady &&
-    openuiProbe.zodReady;
+  // 活跃仓库或隐藏胶水切换时同步刷新左栏文件树、学习记忆与骨架图
+  useEffect(() => {
+    if (!activeRepoId) return;
+    void loadRepoWorkspaceData(activeRepoId, hideGlueFiles);
+  }, [activeRepoId, hideGlueFiles, isMock, loadRepoWorkspaceData]);
+
+  // 仓内搜索
+  useEffect(() => {
+    if (!activeRepoId || !fileSearchQuery.trim()) {
+      setSearchResults([]);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      void apiClient
+        .searchRepo(activeRepoId, fileSearchQuery.trim())
+        .then((res) => {
+          if (!cancelled) setSearchResults(res.matches);
+        })
+        .catch(() => {
+          if (!cancelled) setSearchResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeRepoId, fileSearchQuery]);
+
+  // 首次进入 Mock 模式时自动流式渲染一次 OpenUI 导读
+  const initialStreamTriggeredRef = useRef(false);
+  useEffect(() => {
+    if (isMock && referenceRepoId && !initialStreamTriggeredRef.current) {
+      initialStreamTriggeredRef.current = true;
+      void triggerGuideStream("拆解当前参考仓骨架主链路与极简心智模型");
+    }
+  }, [isMock, referenceRepoId, triggerGuideStream]);
+
+  // 中栏切 Tab 时按需加载数据，但保留已有状态不清空
+  const handleCenterTabChange = useCallback(
+    (nextTab: CenterTabId) => {
+      setCenterTab(nextTab);
+      if (nextTab === "step_playback" && !stepTrace) {
+        void runStepTrace({ simulated: false, switchTab: false });
+      } else if (nextTab === "dual_diff" && !dualRepoDiff) {
+        void loadDualDiff();
+      } else if (nextTab === "patch_confirm" && !activePatchProposal && workspaceRepoId) {
+        void apiClient
+          .proposePatch({
+            repo_id: workspaceRepoId,
+            target_path: "src/runtime/scheduler.ts",
+            new_content: "// staged writes + maxSteps guard",
+            rationale: "对齐参考仓超步屏障提交与步数硬停",
+          })
+          .then((proposal) => setActivePatchProposal(proposal))
+          .catch(() => {});
+      }
+    },
+    [
+      activePatchProposal,
+      dualRepoDiff,
+      loadDualDiff,
+      runStepTrace,
+      setActivePatchProposal,
+      setCenterTab,
+      stepTrace,
+      workspaceRepoId,
+    ]
+  );
+
+  const handleMountRepo = useCallback(
+    async (req: MountRepoRequest) => {
+      const mounted = await apiClient.mountRepo(req);
+      addMountedRepo(mounted);
+    },
+    [addMountedRepo]
+  );
+
+  const handleLocateIdeContext = useCallback(
+    (evt: IdeContextEvent) => {
+      const matched = repos.find((r) => r.repo_id === evt.repo_id);
+      if (matched) {
+        setActiveRepoRole(matched.role);
+      }
+      void openFileInCanvas(evt.repo_id, evt.relative_path, evt.line, { switchTab: true });
+    },
+    [openFileInCanvas, repos, setActiveRepoRole]
+  );
+
+  const currentFileSlice = useMemo(() => {
+    if (!activeFile) return null;
+    return fileSliceCache[fileCacheKey(activeFile.repo_id, activeFile.path)] ?? null;
+  }, [activeFile, fileSliceCache]);
+
+  const currentArchitectureMap = useMemo(() => {
+    if (!activeRepoId) return null;
+    return architectureMapByRepo[activeRepoId] ?? null;
+  }, [activeRepoId, architectureMapByRepo]);
+
+  const currentMentalModel = useMemo(() => {
+    if (!activeFile) return null;
+    return mentalModelByKey[fileCacheKey(activeFile.repo_id, activeFile.path)] ?? null;
+  }, [activeFile, mentalModelByKey]);
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
-      {/* 顶部工具栏（F16 脚手架与模式切换验证条） */}
-      <header
-        style={{
-          height: "var(--topbar-height)",
-          padding: "0 16px",
-          background: "var(--bg-panel)",
-          borderBottom: "1px solid var(--border-subtle)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Cpu size={18} color="var(--accent-primary)" />
-          <strong style={{ fontSize: 14, letterSpacing: "0.02em" }}>code-assisant</strong>
-          <span className="wb-badge wb-badge--muted mono">
-            F18 · OpenUI 7-Component Registry &amp; Renderer
-          </span>
-          <span
-            data-testid="openui-probe-badge"
-            className={`wb-badge ${allOpenUIOk ? "wb-badge--success" : "wb-badge--danger"}`}
-          >
-            <CheckCircle2 size={12} />
-            OpenUI Registry ({openuiProbe.registeredComponents.length}/7)
-          </span>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span className="mono" style={{ fontSize: 11, color: "var(--text-muted)" }}>
-            API: {isMock ? "Local Contract Mock" : apiBaseUrl}
-          </span>
-          <button
-            type="button"
-            data-testid="mode-toggle-btn"
-            className={`wb-btn ${isMock ? "wb-btn--warning" : "wb-btn--primary"}`}
-            onClick={() => toggleMode()}
-            title="一键切换离线 Mock 模式与本地 Live 后端模式"
-          >
-            {isMock ? <WifiOff size={14} /> : <Wifi size={14} />}
-            <span>当前：{mode === "mock" ? "Mock 模式" : "Live 模式"}（点击切换）</span>
-          </button>
-          <button
-            type="button"
-            className="wb-btn"
-            onClick={() => void loadBootstrap()}
-            disabled={loadingBootstrap}
-          >
-            <RefreshCw size={13} />
-            刷新状态
-          </button>
-        </div>
-      </header>
-
-      {/* 主体两列验证视图 */}
-      <main
-        style={{
-          flex: 1,
-          padding: 16,
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 1.05fr) minmax(0, 1fr)",
-          gap: 16,
-          alignItems: "start",
-        }}
-      >
-        {/* 左栏：环境自检、双仓契约与 REST Mock 校验 */}
-        <section style={{ display: "grid", gap: 14, minWidth: 0 }}>
-          {/* OpenUI 依赖包与主题令牌状态 */}
-          <div className="wb-panel" style={{ padding: 14 }}>
+    <WorkbenchLayout
+      leftCollapsed={leftCollapsed}
+      rightCollapsed={rightCollapsed}
+      rightPanelWidth={rightPanelWidth}
+      onRightPanelWidthChange={setRightPanelWidth}
+      topBar={
+        <TopBar
+          repos={repos}
+          referenceRepoId={referenceRepoId}
+          workspaceRepoId={workspaceRepoId}
+          activeRepoRole={activeRepoRole}
+          selectedModel={selectedModel}
+          dataSourceMode={mode}
+          apiBaseUrl={apiBaseUrl}
+          health={health}
+          latestIdeContext={latestIdeContext}
+          ideJumpPreview={ideJumpPreview}
+          leftCollapsed={leftCollapsed}
+          rightCollapsed={rightCollapsed}
+          loadingBootstrap={loadingBootstrap}
+          onSelectReferenceRepo={setReferenceRepoId}
+          onSelectWorkspaceRepo={setWorkspaceRepoId}
+          onSetActiveRepoRole={setActiveRepoRole}
+          onMountRepo={handleMountRepo}
+          onSelectModel={setSelectedModel}
+          onToggleDataSourceMode={toggleMode}
+          onRefresh={() => void loadBootstrap()}
+          onLocateIdeContext={handleLocateIdeContext}
+          onToggleLeft={toggleLeftCollapsed}
+          onToggleRight={toggleRightCollapsed}
+        />
+      }
+      leftSidebar={
+        <LeftSidebar
+          activeRepo={activeRepo}
+          activeRepoRole={activeRepoRole}
+          hasWorkspaceRepo={Boolean(workspaceRepoId)}
+          leftTab={leftTab}
+          hideGlue={hideGlueFiles}
+          hiddenGlueCount={hiddenGlueCount}
+          searchQuery={fileSearchQuery}
+          searchResults={searchResults}
+          searching={searching}
+          fileTree={fileTree}
+          loadingTree={loadingTree}
+          activeFilePath={activeFile?.repo_id === activeRepoId ? activeFile.path : null}
+          memories={memories}
+          memoryFilter={memoryMasteryFilter}
+          loadingMemories={loadingMemories}
+          onSwitchRepoRole={setActiveRepoRole}
+          onTabChange={setLeftTab}
+          onToggleHideGlue={toggleHideGlueFiles}
+          onSearchQueryChange={setFileSearchQuery}
+          onSelectFile={(path, line = 1) => {
+            if (!activeRepoId) return;
+            void openFileInCanvas(activeRepoId, path, line, { switchTab: true });
+          }}
+          onMemoryFilterChange={setMemoryMasteryFilter}
+          onSelectMemory={(item) => {
+            setActiveNodeId(item.node_id);
+            if (item.file_path) {
+              void openFileInCanvas(item.repo_id, item.file_path, 1, {
+                nodeId: item.node_id,
+                switchTab: true,
+              });
+            }
+          }}
+          slots={leftSlots}
+        />
+      }
+      centerCanvas={
+        <>
+          {bootstrapError && (
             <div
+              data-testid="bootstrap-error-banner"
               style={{
+                padding: "8px 12px",
+                background: "var(--status-danger-bg)",
+                borderBottom: "1px solid var(--status-danger-border)",
+                color: "#fecaca",
+                fontSize: 12,
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginBottom: 10,
+                gap: 8,
+                flexWrap: "wrap",
               }}
             >
-              <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <Activity size={15} color="var(--accent-primary)" />
-                脚手架状态与双仓契约（{isMock ? "Mock" : "Live"}）
-              </strong>
-              {health ? (
-                <span className="wb-badge wb-badge--success mono">
-                  status={health.status} · {health.default_model}
-                </span>
-              ) : (
-                <span className="wb-badge wb-badge--danger">未连接后端</span>
+              <span>
+                <strong className="mono">{bootstrapError.error.code}</strong>：
+                {bootstrapError.error.message}（{bootstrapError.error.hint}）
+              </span>
+              {!isMock && (
+                <button
+                  type="button"
+                  className="wb-btn wb-btn--warning"
+                  style={{ padding: "3px 8px", fontSize: 11 }}
+                  onClick={() => toggleMode()}
+                >
+                  切回 Mock 模式
+                </button>
               )}
             </div>
-
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-              <span className="wb-badge wb-badge--success mono">
-                @openuidev/react-lang: {openuiProbe.reactLangReady ? "OK" : "ERR"}
-              </span>
-              <span className="wb-badge wb-badge--success mono">
-                @openuidev/react-ui: {openuiProbe.reactUiReady ? "OK" : "ERR"}
-              </span>
-              <span className="wb-badge wb-badge--success mono">
-                @openuidev/react-headless: {openuiProbe.reactHeadlessReady ? "OK" : "ERR"}
-              </span>
-              <span className="wb-badge wb-badge--success mono">
-                zod: {openuiProbe.zodReady ? "OK" : "ERR"}
-              </span>
-              <span className="wb-badge wb-badge--reference mono">
-                whitelist: {openuiProbe.registeredComponents.length} components
-              </span>
-            </div>
-
-            <div
-              data-testid="openui-whitelist-badges"
-              style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}
-            >
-              {openuiProbe.registeredComponents.map((compName) => (
-                <span key={compName} className="wb-badge wb-badge--muted mono">
-                  {compName}
-                </span>
-              ))}
-            </div>
-
-            {bootstrapError ? (
-              <div
-                data-testid="bootstrap-error"
-                style={{
-                  padding: 10,
-                  borderRadius: 6,
-                  background: "var(--status-danger-bg)",
-                  border: "1px solid var(--status-danger-border)",
-                  color: "#fecaca",
-                  fontSize: 12,
-                }}
-              >
-                <div className="mono" style={{ fontWeight: 700 }}>
-                  {bootstrapError.error.code}
-                </div>
-                <div>{bootstrapError.error.message}</div>
-                <div style={{ color: "var(--text-secondary)", marginTop: 4 }}>
-                  提示：{bootstrapError.error.hint}
-                </div>
-              </div>
-            ) : (
-              <div style={{ display: "grid", gap: 8 }}>
-                {repos.map((repo) => (
-                  <div
-                    key={repo.repo_id}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: "8px 10px",
-                      borderRadius: 6,
-                      background: "var(--bg-surface)",
-                      border: "1px solid var(--border-subtle)",
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600 }}>
-                        {repo.name}{" "}
-                        <span className="mono" style={{ color: "var(--text-muted)", fontSize: 11 }}>
-                          ({repo.repo_id})
-                        </span>
-                      </div>
-                      <div className="mono" style={{ color: "var(--text-muted)", fontSize: 11 }}>
-                        {repo.root_path}
-                      </div>
-                    </div>
-                    {repo.role === "reference" ? (
-                      <span className="wb-badge wb-badge--reference">
-                        <Lock size={11} />
-                        参考仓 · 严格只读
-                      </span>
-                    ) : (
-                      <span className="wb-badge wb-badge--workspace">
-                        <PencilLine size={11} />
-                        我的项目 · 确认写入
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* 契约样例 API 验收台 */}
-          <div className="wb-panel" style={{ padding: 14 }}>
-            <div style={{ fontWeight: 700, marginBottom: 10 }}>
-              契约数据层验收（100% snake_case 对齐 docs/spec.md）
-            </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-              {CONTRACT_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  data-testid={`contract-tab-${tab.id}`}
-                  className={`wb-btn ${activeTab === tab.id ? "wb-btn--primary" : ""}`}
-                  onClick={() => void loadContractSample(tab.id)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {loadingContract && (
-              <div style={{ color: "var(--text-secondary)", fontSize: 12 }}>正在加载契约数据...</div>
-            )}
-
-            {contractError && (
-              <div
-                data-testid="contract-error-envelope"
-                style={{
-                  padding: 10,
-                  borderRadius: 6,
-                  background: "var(--status-danger-bg)",
-                  border: "1px solid var(--status-danger-border)",
-                  marginBottom: 8,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 6,
-                    color: "#fca5a5",
-                    fontWeight: 700,
-                    marginBottom: 4,
-                  }}
-                >
-                  <ShieldAlert size={14} />
-                  统一错误信封拦截：{contractError.error.code}
-                </div>
-                <pre className="wb-code-block">{JSON.stringify(contractError, null, 2)}</pre>
-              </div>
-            )}
-
-            {contractPayload !== null && (
-              <pre
-                data-testid="contract-payload"
-                className="wb-code-block"
-                style={{ maxHeight: 360 }}
-              >
-                {JSON.stringify(contractPayload, null, 2)}
-              </pre>
-            )}
-          </div>
-        </section>
-
-        {/* 右栏：Mock SSE 模拟器 + @openuidev/react-lang <Renderer /> 实时流式冒烟 */}
-        <section className="wb-panel" style={{ padding: 14, display: "grid", gap: 12, minWidth: 0 }}>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 8,
-              flexWrap: "wrap",
-            }}
-          >
-            <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <Sparkles size={15} color="var(--accent-primary)" />
-              OpenUI Lang 7 组件流式渲染与动作总线（&lt;OpenUIRenderer /&gt;）
-            </strong>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                data-testid="replay-sse-btn"
-                className="wb-btn wb-btn--primary"
-                onClick={() => void runOpenUIStream(false)}
-                disabled={isStreaming}
-              >
-                <Play size={12} />
-                {isStreaming ? "流式输出中..." : "重放 SSE 流"}
-              </button>
-              <button
-                type="button"
-                data-testid="replay-all7-btn"
-                className="wb-btn wb-btn--primary"
-                onClick={() => void replayScriptChunked(ALL_SEVEN_COMPONENTS_SCRIPT, 200)}
-                disabled={isStreaming}
-              >
-                <Layers size={12} />
-                全量 7 组件流
-              </button>
-              <button
-                type="button"
-                data-testid="replay-fixture-stream-btn"
-                className="wb-btn"
-                onClick={() => void replayFixtureEvents(CONTRACT_STREAM_EVENTS_FIXTURE)}
-                disabled={isStreaming}
-              >
-                契约流 Fixture
-              </button>
-              <button
-                type="button"
-                data-testid="replay-fixture-error-btn"
-                className="wb-btn wb-btn--danger"
-                onClick={() => void replayFixtureEvents(CONTRACT_STREAM_ERROR_FIXTURE)}
-                disabled={isStreaming}
-              >
-                <ShieldAlert size={12} />
-                契约错误 Fixture
-              </button>
-              <button
-                type="button"
-                data-testid="simulate-sse-error-btn"
-                className="wb-btn wb-btn--danger"
-                onClick={() => void runOpenUIStream(true)}
-                disabled={isStreaming}
-              >
-                <ShieldAlert size={12} />
-                模拟拦截事件
-              </button>
-              <button
-                type="button"
-                data-testid="inject-unknown-component-btn"
-                className="wb-btn wb-btn--warning"
-                onClick={() => void replayScriptChunked(UNKNOWN_COMPONENT_SCRIPT, 160)}
-                disabled={isStreaming}
-              >
-                <AlertTriangle size={12} />
-                非法组件降级
-              </button>
-              <button
-                type="button"
-                data-testid="inject-broken-script-btn"
-                className="wb-btn wb-btn--warning"
-                onClick={() => void replayScriptChunked(BROKEN_OPENUI_SCRIPT, 120)}
-                disabled={isStreaming}
-              >
-                损坏脚本兜底
-              </button>
-            </div>
-          </div>
-
-          {/* SSE 事件进度条 */}
-          <div
-            style={{
-              display: "flex",
-              gap: 6,
-              flexWrap: "wrap",
-              padding: "8px 10px",
-              borderRadius: 6,
-              background: "var(--bg-code)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            {sseEvents.length === 0 ? (
-              <span style={{ color: "var(--text-muted)", fontSize: 12 }}>
-                点击「重放 SSE 流」验证 meta → tool_event → openui_delta → done 契约事件
-              </span>
-            ) : (
-              sseEvents
-                .filter((e) => e.event !== "openui_delta")
-                .map((e, idx) => (
-                  <span
-                    key={`${e.event}-${idx}`}
-                    className={`wb-badge mono ${
-                      e.event === "error"
-                        ? "wb-badge--danger"
-                        : e.event === "done"
-                          ? "wb-badge--success"
-                          : "wb-badge--reference"
-                    }`}
-                  >
-                    {e.event}
-                    {e.event === "tool_event" ? `:${e.data.tool}` : ""}
-                    {e.event === "done" ? ` (${e.data.token_usage.total_tokens} tok)` : ""}
-                  </span>
-                ))
-            )}
-            {sseEvents.some((e) => e.event === "openui_delta") && (
-              <span className="wb-badge wb-badge--muted mono">
-                openui_delta × {sseEvents.filter((e) => e.event === "openui_delta").length} chunks
-              </span>
-            )}
-          </div>
-
-          {rendererErrors.length > 0 && (
-            <div
-              data-testid="openui-parser-error-count"
-              className="mono"
-              style={{ fontSize: 11, color: "var(--status-warning)" }}
-            >
-              onError 捕获 {rendererErrors.length} 条 OpenUI 诊断事件
-            </div>
           )}
-
-          {/* @openuidev/react-lang <OpenUIRenderer /> */}
-          <div
-            data-testid="openui-renderer-container"
-            style={{
-              padding: 12,
-              borderRadius: 8,
-              background: "var(--bg-canvas)",
-              border: "1px solid var(--border-default)",
-              minHeight: 220,
+          <CenterCanvas
+            activeTab={centerTab}
+            activeRepo={activeRepo}
+            referenceRepo={referenceRepo}
+            workspaceRepo={workspaceRepo}
+            activeFile={activeFile}
+            activeNodeId={activeNodeId}
+            fileSlice={currentFileSlice}
+            architectureMap={currentArchitectureMap}
+            mentalModel={currentMentalModel}
+            stepTrace={stepTrace}
+            dualRepoDiff={dualRepoDiff}
+            patchProposal={activePatchProposal}
+            patchGuardError={patchGuardError}
+            patchConfirmResult={patchConfirmResult}
+            loadingTab={loadingTab}
+            tabScrollTop={tabScrollTops[centerTab]}
+            onTabChange={handleCenterTabChange}
+            onScrollTopChange={setTabScrollTop}
+            onSelectNode={(nodeId, filePath, startLine) => {
+              const targetRepo = activeRepoId ?? referenceRepoId ?? "repo_ref_01";
+              setActiveNodeId(nodeId);
+              void openFileInCanvas(targetRepo, filePath, startLine, {
+                nodeId,
+                switchTab: true,
+              });
             }}
-          >
-            <OpenUIRenderer
-              response={openuiBuffer}
-              library={codeGuideLibrary}
-              isStreaming={isStreaming}
-              streamError={streamError}
-              onAction={handleOpenUIAction}
-              onError={(errs) => setRendererErrors(errs)}
-            />
-          </div>
-
-          {/* 统一 onAction 动作分发日志 */}
-          <div
-            data-testid="openui-action-log"
-            style={{
-              padding: "8px 10px",
-              borderRadius: 6,
-              background: "var(--bg-code)",
-              border: "1px solid var(--border-subtle)",
-              display: "grid",
-              gap: 6,
+            onOpenSource={(repoId, filePath, startLine) => {
+              void openFileInCanvas(repoId, filePath, startLine, { switchTab: true });
             }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong style={{ fontSize: 12 }}>onAction 统一动作总线日志</strong>
-              <span className="wb-badge wb-badge--muted mono">{actionLog.length} events</span>
-            </div>
-            {actionLog.length === 0 ? (
-              <span style={{ color: "var(--text-muted)", fontSize: 11 }}>
-                点击上方组件按钮（节点定位、IDE 跳转、步进运行、确认补丁、更新掌握度等）查看结构化动作分发
-              </span>
-            ) : (
-              <div style={{ display: "grid", gap: 4, maxHeight: 160, overflowY: "auto" }}>
-                {actionLog.map((act, idx) => (
-                  <div
-                    key={`${act.type}-${act.timestamp}-${idx}`}
-                    data-testid={`action-log-item-${act.type}`}
-                    className="mono"
-                    style={{
-                      fontSize: 11,
-                      padding: "4px 6px",
-                      borderRadius: 4,
-                      background: "var(--bg-surface)",
-                      border: "1px solid var(--border-subtle)",
-                      color: "var(--text-primary)",
-                    }}
-                  >
-                    <span style={{ color: "var(--accent-primary)", fontWeight: 700 }}>
-                      {act.type}
-                    </span>{" "}
-                    {JSON.stringify(act.params)}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      </main>
-    </div>
+            onRunStepTrace={(opts) => void runStepTrace({ simulated: opts?.simulated, switchTab: true })}
+            onRequestPatchProposal={(targetPath, suggestion) =>
+              void requestPatchProposal(targetPath, suggestion)
+            }
+            onTestReferenceWriteGuard={() => void testReferenceWriteGuard()}
+            onConfirmPatch={(pid, token) => void confirmPatch(pid, token)}
+            onRejectPatch={rejectPatch}
+            onJumpIde={(repoId, filePath, line) => void handleJumpIde(repoId, filePath, line)}
+            slots={centerSlots}
+          />
+        </>
+      }
+      rightPanel={
+        <RightGuidePanel
+          selectedModel={selectedModel}
+          activeRepo={activeRepo}
+          activeFilePath={activeFile?.path ?? null}
+          sseEvents={sseEvents}
+          openuiBuffer={openuiBuffer}
+          isStreaming={isStreaming}
+          streamError={streamError}
+          rendererErrors={rendererErrors}
+          actionLog={actionLog}
+          promptDraft={promptDraft}
+          onPromptDraftChange={setPromptDraft}
+          onSendPrompt={handleSendPrompt}
+          onStopStream={handleStopStream}
+          onClearActionLog={clearActionLog}
+          onOpenUIAction={handleOpenUIAction}
+          onRendererErrors={setRendererErrors}
+        />
+      }
+    />
   );
 }
