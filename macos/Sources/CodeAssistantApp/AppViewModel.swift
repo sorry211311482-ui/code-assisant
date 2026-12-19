@@ -24,20 +24,35 @@ final class AppViewModel {
     var selectedRepoID: String?
     var isLoadingRepos = false
 
-    // Map & Memory State
+    // Layered Navigation State (L1 Overview <-> L2 Module Detail)
+    var navigation = LayeredNavigationState()
+
+    // L1 Overview State
+    var architectureOverview: ArchitectureOverviewResponse?
+    var moduleGraphLayout: ModuleGraphLayout?
+
+    // L2 Symbol Detail State
     var architectureMap: ArchitectureMapResponse?
     var graphLayout: GraphLayout?
+
+    // Shared Memory & Loading State
     var memoryByNodeID: [String: LearningMemoryItem] = [:]
     var isLoadingMap = false
     var bannerMessage: String?
 
-    // Selection & Inspector State (closed by default)
+    // Selection, Hover, Search & Camera
+    var selectedModuleID: String?
+    var hoveredModuleID: String?
     var selectedNodeID: String?
     var searchQuery: String = ""
     var zoomScale: CGFloat = 1.0
     var panOffset: CGSize = .zero
     var fitTrigger: Int = 0
     var focusRequest: NodeFocusRequest?
+
+    // On-Demand AI Explanation State
+    var explanationState: ExplanationLoadState = .idle
+    var cachedExplanationsByTargetID: [String: NodeExplanation] = [:]
 
     // Source Preview & Memory Editing
     var sourceSlice: FileSliceResponse?
@@ -58,6 +73,7 @@ final class AppViewModel {
     private let backendManager: BackendManager
     private var apiClient: CodeAssistantAPIClient?
     private var sourceFetchTask: Task<Void, Never>?
+    private var explanationTask: Task<Void, Never>?
     private var memorySaveTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
     private var focusNonce = 0
@@ -66,33 +82,72 @@ final class AppViewModel {
         self.backendManager = backendManager
     }
 
+    var mapLevel: MapLevel { navigation.level }
+
     var selectedRepo: RepoInfo? {
         guard let selectedRepoID else { return nil }
         return repos.first { $0.repoID == selectedRepoID }
     }
 
+    var selectedModule: ModuleNode? {
+        guard mapLevel.isOverview, let selectedModuleID, let architectureOverview else { return nil }
+        return architectureOverview.modules.first { $0.id == selectedModuleID }
+    }
+
     var selectedNode: ArchitectureNode? {
-        guard let selectedNodeID, let architectureMap else { return nil }
+        guard !mapLevel.isOverview, let selectedNodeID, let architectureMap else { return nil }
         return architectureMap.nodes.first { $0.id == selectedNodeID }
     }
 
+    /// Active highlight in L1: selected module takes precedence; hovering previews dependencies gently.
+    var activeModuleHighlight: ModuleChainHighlight? {
+        guard mapLevel.isOverview, let architectureOverview else { return nil }
+        let targetID = selectedModuleID ?? hoveredModuleID
+        return GraphLayoutEngine.computeHighlight(for: targetID, in: architectureOverview)
+    }
+
+    var selectedModuleHighlight: ModuleChainHighlight? {
+        guard mapLevel.isOverview, let architectureOverview else { return nil }
+        return GraphLayoutEngine.computeHighlight(for: selectedModuleID, in: architectureOverview)
+    }
+
     var chainHighlight: ChainHighlight? {
-        guard let architectureMap else { return nil }
+        guard !mapLevel.isOverview, let architectureMap else { return nil }
         return GraphLayoutEngine.computeHighlight(for: selectedNodeID, in: architectureMap)
     }
 
     var searchMatchingIDs: Set<String> {
-        guard let architectureMap else { return [] }
-        return GraphLayoutEngine.matchingNodeIDs(query: searchQuery, in: architectureMap)
+        switch mapLevel {
+        case .overview:
+            guard let architectureOverview else { return [] }
+            return GraphLayoutEngine.matchingModuleIDs(query: searchQuery, in: architectureOverview)
+        case .moduleDetail:
+            guard let architectureMap else { return [] }
+            return GraphLayoutEngine.matchingNodeIDs(query: searchQuery, in: architectureMap)
+        }
+    }
+
+    var hasActiveSelection: Bool {
+        selectedModule != nil || selectedNode != nil
     }
 
     var isInspectorPresented: Bool {
-        get { selectedNode != nil }
+        get { hasActiveSelection }
         set {
             if !newValue {
                 clearSelection()
             }
         }
+    }
+
+    var metadataSummaryText: String {
+        guard let repo = selectedRepo else { return "" }
+        return LayeredNavigationState.formatMetadataSummary(
+            repoName: repo.name,
+            level: mapLevel,
+            overview: architectureOverview,
+            detailMap: architectureMap
+        )
     }
 
     // MARK: - Lifecycle
@@ -120,7 +175,7 @@ final class AppViewModel {
         _ = semaphore.wait(timeout: .now() + 2.5)
     }
 
-    // MARK: - Repositories & Map
+    // MARK: - Repositories & Layered Map Loading
 
     func loadReposAndInitialMap() async {
         guard let apiClient else { return }
@@ -131,18 +186,22 @@ final class AppViewModel {
             let loaded = try await apiClient.listRepos()
             repos = loaded
             if let current = selectedRepoID, loaded.contains(where: { $0.repoID == current }) {
-                await loadMap(for: current)
+                await loadOverview(for: current)
             } else if let piRepo = loaded.first(where: { $0.name.lowercased() == "pi" }) {
                 selectedRepoID = piRepo.repoID
-                await loadMap(for: piRepo.repoID)
+                await loadOverview(for: piRepo.repoID)
             } else if let first = loaded.first {
                 selectedRepoID = first.repoID
-                await loadMap(for: first.repoID)
+                await loadOverview(for: first.repoID)
             } else {
                 selectedRepoID = nil
+                architectureOverview = nil
+                moduleGraphLayout = nil
                 architectureMap = nil
                 graphLayout = nil
                 memoryByNodeID = [:]
+                cachedExplanationsByTargetID = [:]
+                navigation.resetForRepoSwitch()
                 clearSelection()
             }
         } catch {
@@ -151,11 +210,15 @@ final class AppViewModel {
     }
 
     func selectRepo(_ repoID: String) async {
-        guard selectedRepoID != repoID || architectureMap == nil else { return }
+        guard selectedRepoID != repoID || architectureOverview == nil else { return }
         selectedRepoID = repoID
+        navigation.resetForRepoSwitch()
+        architectureMap = nil
+        graphLayout = nil
+        cachedExplanationsByTargetID = [:]
         clearSelection()
         searchQuery = ""
-        await loadMap(for: repoID)
+        await loadOverview(for: repoID)
     }
 
     func refreshCurrentMap() async {
@@ -163,17 +226,95 @@ final class AppViewModel {
             await loadReposAndInitialMap()
             return
         }
-        await loadMap(for: repoID, preserveSelection: true)
+        switch mapLevel {
+        case .overview:
+            await loadOverview(for: repoID, preserveSelection: true)
+        case .moduleDetail(let scopePath, _):
+            await loadModuleDetailMap(for: repoID, scopePath: scopePath, preserveSelection: true)
+        }
     }
 
-    private func loadMap(for repoID: String, preserveSelection: Bool = false) async {
+    private func loadOverview(for repoID: String, preserveSelection: Bool = false) async {
         guard let apiClient else { return }
         isLoadingMap = true
         bannerMessage = nil
         defer { isLoadingMap = false }
 
         do {
-            async let mapTask = apiClient.fetchArchitectureMap(repoID: repoID, hideGlue: true, maxNodes: 16)
+            async let overviewTask = apiClient.fetchArchitectureOverview(
+                repoID: repoID,
+                hideGlue: true,
+                maxModules: 20
+            )
+            async let memoryTask = apiClient.listMemory(repoID: repoID)
+            let (overview, memoryItems) = try await (overviewTask, memoryTask)
+
+            memoryByNodeID = Dictionary(uniqueKeysWithValues: memoryItems.map { ($0.nodeID, $0) })
+            for mod in overview.modules {
+                if let cached = mod.cachedExplanation {
+                    cachedExplanationsByTargetID[mod.id] = cached
+                }
+            }
+
+            navigation.returnToOverview()
+            architectureOverview = overview
+            moduleGraphLayout = GraphLayoutEngine.layout(overview: overview)
+
+            if preserveSelection,
+               let currentID = selectedModuleID,
+               let module = overview.modules.first(where: { $0.id == currentID }) {
+                oneLinerDraft = memoryByNodeID[module.id]?.oneLiner ?? ""
+                explanationState = ExplanationStateMapper.initialState(for: module)
+                fetchSourcePreview(path: module.entryFile, startLine: module.entryLine, repoID: repoID)
+            } else {
+                clearSelection()
+                requestFitToView()
+            }
+        } catch {
+            bannerMessage = error.localizedDescription
+        }
+    }
+
+    func drillIntoModule(_ module: ModuleNode) {
+        guard let repoID = selectedRepoID else { return }
+        hoveredModuleID = nil
+        clearSelection()
+        searchQuery = ""
+        architectureMap = nil
+        graphLayout = nil
+        navigation.enterModule(module)
+        Task {
+            await loadModuleDetailMap(for: repoID, scopePath: module.scopePath, preserveSelection: false)
+        }
+    }
+
+    func returnToOverview() {
+        guard !mapLevel.isOverview else { return }
+        clearSelection()
+        searchQuery = ""
+        hoveredModuleID = nil
+        navigation.returnToOverview()
+        requestFitToView()
+    }
+
+    private func loadModuleDetailMap(
+        for repoID: String,
+        scopePath: String,
+        preserveSelection: Bool
+    ) async {
+        guard let apiClient else { return }
+        isLoadingMap = true
+        bannerMessage = nil
+        defer { isLoadingMap = false }
+
+        do {
+            async let mapTask = apiClient.fetchArchitectureMap(
+                repoID: repoID,
+                scopePath: scopePath,
+                entryHint: nil,
+                hideGlue: true,
+                maxNodes: 16
+            )
             async let memoryTask = apiClient.listMemory(repoID: repoID)
             let (map, memoryItems) = try await (mapTask, memoryTask)
 
@@ -185,7 +326,8 @@ final class AppViewModel {
                let currentID = selectedNodeID,
                let node = map.nodes.first(where: { $0.id == currentID }) {
                 oneLinerDraft = memoryByNodeID[node.id]?.oneLiner ?? ""
-                fetchSourcePreview(for: node, repoID: repoID)
+                loadCachedExplanationForSymbol(node, repoID: repoID)
+                fetchSourcePreview(path: node.filePath, startLine: node.startLine, repoID: repoID)
             } else {
                 clearSelection()
                 requestFitToView()
@@ -200,7 +342,7 @@ final class AppViewModel {
     func presentFolderPicker() {
         let panel = NSOpenPanel()
         panel.title = "选择本地代码仓目录"
-        panel.message = "请选择一个本地 Python 或 TypeScript 项目文件夹，用于生成核心架构地图。"
+        panel.message = "请选择一个本地 Python、TypeScript 或 JavaScript 项目文件夹，用于生成分层架构地图。"
         panel.prompt = "选择文件夹"
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -236,8 +378,12 @@ final class AppViewModel {
             let updatedRepos = try await apiClient.listRepos()
             repos = updatedRepos
             selectedRepoID = mounted.repoID
+            navigation.resetForRepoSwitch()
+            architectureMap = nil
+            graphLayout = nil
+            cachedExplanationsByTargetID = [:]
             clearSelection()
-            await loadMap(for: mounted.repoID)
+            await loadOverview(for: mounted.repoID)
             showToast("已挂载仓库「\(mounted.name)」")
         } catch {
             mountErrorMessage = error.localizedDescription
@@ -249,18 +395,48 @@ final class AppViewModel {
         mountErrorMessage = nil
     }
 
-    // MARK: - Selection, Search & Camera
+    // MARK: - Selection, Hover, Search & Camera
+
+    func selectModule(_ moduleID: String, centerOnCanvas: Bool = false) {
+        guard let overview = architectureOverview,
+              let module = overview.modules.first(where: { $0.id == moduleID }) else {
+            return
+        }
+        selectedNodeID = nil
+        selectedModuleID = moduleID
+        oneLinerDraft = memoryByNodeID[moduleID]?.oneLiner ?? ""
+        memorySavedFeedback = nil
+        explanationTask?.cancel()
+
+        if let cached = cachedExplanationsByTargetID[moduleID] ?? module.cachedExplanation {
+            explanationState = .loaded(cached)
+        } else {
+            explanationState = .uncached
+        }
+
+        if let repoID = selectedRepoID {
+            fetchSourcePreview(path: module.entryFile, startLine: module.entryLine, repoID: repoID)
+        }
+        if centerOnCanvas {
+            focusNonce += 1
+            focusRequest = NodeFocusRequest(nodeID: moduleID, nonce: focusNonce)
+        }
+    }
 
     func selectNode(_ nodeID: String, centerOnCanvas: Bool = false) {
         guard let map = architectureMap,
               let node = map.nodes.first(where: { $0.id == nodeID }) else {
             return
         }
+        selectedModuleID = nil
         selectedNodeID = nodeID
         oneLinerDraft = memoryByNodeID[nodeID]?.oneLiner ?? ""
         memorySavedFeedback = nil
+        explanationTask?.cancel()
+
         if let repoID = selectedRepoID {
-            fetchSourcePreview(for: node, repoID: repoID)
+            loadCachedExplanationForSymbol(node, repoID: repoID)
+            fetchSourcePreview(path: node.filePath, startLine: node.startLine, repoID: repoID)
         }
         if centerOnCanvas {
             focusNonce += 1
@@ -269,19 +445,28 @@ final class AppViewModel {
     }
 
     func clearSelection() {
+        selectedModuleID = nil
         selectedNodeID = nil
         sourceFetchTask?.cancel()
+        explanationTask?.cancel()
         sourceSlice = nil
         sourceError = nil
         isLoadingSource = false
+        explanationState = .idle
         memorySavedFeedback = nil
     }
 
     func jumpToFirstSearchMatch() {
-        guard let map = architectureMap else { return }
         let matches = searchMatchingIDs
-        if let first = map.nodes.first(where: { matches.contains($0.id) }) {
-            selectNode(first.id, centerOnCanvas: true)
+        switch mapLevel {
+        case .overview:
+            if let first = architectureOverview?.modules.first(where: { matches.contains($0.id) }) {
+                selectModule(first.id, centerOnCanvas: true)
+            }
+        case .moduleDetail:
+            if let first = architectureMap?.nodes.first(where: { matches.contains($0.id) }) {
+                selectNode(first.id, centerOnCanvas: true)
+            }
         }
     }
 
@@ -301,23 +486,115 @@ final class AppViewModel {
         fitTrigger += 1
     }
 
+    // MARK: - On-Demand AI Explanation & SQLite Cache
+
+    private func loadCachedExplanationForSymbol(_ node: ArchitectureNode, repoID: String) {
+        if let local = cachedExplanationsByTargetID[node.id] {
+            explanationState = .loaded(local)
+            return
+        }
+        guard let apiClient else {
+            explanationState = .uncached
+            return
+        }
+        explanationState = .checkingCache
+        let targetID = node.id
+        explanationTask = Task { [weak self] in
+            do {
+                let cached = try await apiClient.fetchCachedExplanation(repoID: repoID, targetID: targetID)
+                guard !Task.isCancelled, self?.selectedNodeID == targetID else { return }
+                if let cached {
+                    self?.cachedExplanationsByTargetID[targetID] = cached
+                }
+                self?.explanationState = ExplanationStateMapper.state(forCachedResult: cached)
+            } catch {
+                guard !Task.isCancelled, self?.selectedNodeID == targetID else { return }
+                self?.explanationState = .uncached
+            }
+        }
+    }
+
+    func requestExplanation(forceRefresh: Bool = false) {
+        guard apiClient != nil, let repoID = selectedRepoID else { return }
+
+        if let module = selectedModule {
+            let upstream = selectedModuleHighlight?.upstreamLinks.map(\.module.label) ?? []
+            let downstream = selectedModuleHighlight?.downstreamLinks.map(\.module.label) ?? []
+            let req = ExplanationStateMapper.makeExplainRequest(
+                for: module,
+                upstream: upstream,
+                downstream: downstream,
+                forceRefresh: forceRefresh
+            )
+            runExplainRequest(req, repoID: repoID, isModule: true)
+        } else if let node = selectedNode {
+            let upstream = chainHighlight?.upstreamNodes.map(\.label) ?? []
+            let downstream = chainHighlight?.downstreamNodes.map(\.label) ?? []
+            let req = ExplanationStateMapper.makeExplainRequest(
+                for: node,
+                scopePath: mapLevel.scopePath,
+                upstream: upstream,
+                downstream: downstream,
+                forceRefresh: forceRefresh
+            )
+            runExplainRequest(req, repoID: repoID, isModule: false)
+        }
+    }
+
+    private func runExplainRequest(_ request: ExplainRequest, repoID: String, isModule: Bool) {
+        guard let apiClient else { return }
+        explanationTask?.cancel()
+        explanationState = .generating
+        let targetID = request.targetID
+
+        explanationTask = Task { [weak self] in
+            do {
+                let result = try await apiClient.generateExplanation(repoID: repoID, request: request)
+                guard !Task.isCancelled else { return }
+                self?.cachedExplanationsByTargetID[targetID] = result
+                if isModule {
+                    self?.applyCachedExplanationToModule(result, moduleID: targetID)
+                    guard self?.selectedModuleID == targetID else { return }
+                } else {
+                    guard self?.selectedNodeID == targetID else { return }
+                }
+                self?.explanationState = .loaded(result)
+            } catch {
+                guard !Task.isCancelled else { return }
+                if isModule, self?.selectedModuleID != targetID { return }
+                if !isModule, self?.selectedNodeID != targetID { return }
+                self?.explanationState = ExplanationStateMapper.state(for: error)
+            }
+        }
+    }
+
+    private func applyCachedExplanationToModule(_ explanation: NodeExplanation, moduleID: String) {
+        guard var overview = architectureOverview,
+              let index = overview.modules.firstIndex(where: { $0.id == moduleID }) else {
+            return
+        }
+        overview.modules[index].cachedExplanation = explanation
+        architectureOverview = overview
+        moduleGraphLayout = GraphLayoutEngine.layout(overview: overview)
+    }
+
     // MARK: - Source Preview
 
-    private func fetchSourcePreview(for node: ArchitectureNode, repoID: String) {
+    private func fetchSourcePreview(path: String, startLine: Int, repoID: String) {
         guard let apiClient else { return }
         sourceFetchTask?.cancel()
         isLoadingSource = true
         sourceError = nil
         sourceSlice = nil
 
-        let start = max(1, node.startLine - 6)
+        let start = max(1, startLine - 6)
         let end = start + 54
 
         sourceFetchTask = Task { [weak self] in
             do {
                 let slice = try await apiClient.fetchFileSlice(
                     repoID: repoID,
-                    path: node.filePath,
+                    path: path,
                     startLine: start,
                     endLine: end
                 )
@@ -332,34 +609,119 @@ final class AppViewModel {
         }
     }
 
-    // MARK: - Mastery & One-Line Note Sync
+    // MARK: - Mastery & One-Line Note Sync (L1 + L2)
 
     func updateMastery(_ mastery: Mastery) {
-        guard let node = selectedNode, let repoID = selectedRepoID else { return }
-        applyLocalMastery(mastery, to: node.id)
-        persistMemory(for: node, repoID: repoID, mastery: mastery, oneLiner: oneLinerDraft)
+        guard let repoID = selectedRepoID else { return }
+        if let module = selectedModule {
+            applyLocalModuleMastery(mastery, to: module.id)
+            let upstream = selectedModuleHighlight?.upstreamLinks.map(\.module.label) ?? []
+            let downstream = selectedModuleHighlight?.downstreamLinks.map(\.module.label) ?? []
+            persistMemory(
+                nodeID: module.id,
+                title: module.label,
+                repoID: repoID,
+                mastery: mastery,
+                oneLiner: oneLinerDraft,
+                upstream: upstream,
+                downstream: downstream
+            )
+        } else if let node = selectedNode {
+            applyLocalNodeMastery(mastery, to: node.id)
+            let upstream = chainHighlight?.upstreamNodes.map(\.label) ?? []
+            let downstream = chainHighlight?.downstreamNodes.map(\.label) ?? []
+            persistMemory(
+                nodeID: node.id,
+                title: node.label,
+                repoID: repoID,
+                mastery: mastery,
+                oneLiner: oneLinerDraft,
+                upstream: upstream,
+                downstream: downstream
+            )
+        }
     }
 
     func scheduleOneLinerSave(_ newText: String) {
         oneLinerDraft = newText
-        guard let node = selectedNode, let repoID = selectedRepoID else { return }
-        let mastery = node.mastery
+        guard let repoID = selectedRepoID else { return }
+
+        let target: (id: String, title: String, mastery: Mastery, upstream: [String], downstream: [String])?
+        if let module = selectedModule {
+            target = (
+                module.id,
+                module.label,
+                module.mastery,
+                selectedModuleHighlight?.upstreamLinks.map(\.module.label) ?? [],
+                selectedModuleHighlight?.downstreamLinks.map(\.module.label) ?? []
+            )
+        } else if let node = selectedNode {
+            target = (
+                node.id,
+                node.label,
+                node.mastery,
+                chainHighlight?.upstreamNodes.map(\.label) ?? [],
+                chainHighlight?.downstreamNodes.map(\.label) ?? []
+            )
+        } else {
+            target = nil
+        }
+
+        guard let target else { return }
         memorySaveTask?.cancel()
         memorySavedFeedback = nil
         memorySaveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 550_000_000)
             guard !Task.isCancelled else { return }
-            self?.persistMemory(for: node, repoID: repoID, mastery: mastery, oneLiner: newText)
+            self?.persistMemory(
+                nodeID: target.id,
+                title: target.title,
+                repoID: repoID,
+                mastery: target.mastery,
+                oneLiner: newText,
+                upstream: target.upstream,
+                downstream: target.downstream
+            )
         }
     }
 
     func saveOneLinerImmediately() {
-        guard let node = selectedNode, let repoID = selectedRepoID else { return }
+        guard let repoID = selectedRepoID else { return }
         memorySaveTask?.cancel()
-        persistMemory(for: node, repoID: repoID, mastery: node.mastery, oneLiner: oneLinerDraft)
+        if let module = selectedModule {
+            persistMemory(
+                nodeID: module.id,
+                title: module.label,
+                repoID: repoID,
+                mastery: module.mastery,
+                oneLiner: oneLinerDraft,
+                upstream: selectedModuleHighlight?.upstreamLinks.map(\.module.label) ?? [],
+                downstream: selectedModuleHighlight?.downstreamLinks.map(\.module.label) ?? []
+            )
+        } else if let node = selectedNode {
+            persistMemory(
+                nodeID: node.id,
+                title: node.label,
+                repoID: repoID,
+                mastery: node.mastery,
+                oneLiner: oneLinerDraft,
+                upstream: chainHighlight?.upstreamNodes.map(\.label) ?? [],
+                downstream: chainHighlight?.downstreamNodes.map(\.label) ?? []
+            )
+        }
     }
 
-    private func applyLocalMastery(_ mastery: Mastery, to nodeID: String) {
+    private func applyLocalModuleMastery(_ mastery: Mastery, to moduleID: String) {
+        guard var overview = architectureOverview,
+              let index = overview.modules.firstIndex(where: { $0.id == moduleID }) else {
+            return
+        }
+        overview.modules[index].mastery = mastery
+        architectureOverview = overview
+        moduleGraphLayout = GraphLayoutEngine.layout(overview: overview)
+    }
+
+    private func applyLocalNodeMastery(_ mastery: Mastery, to nodeID: String) {
         guard var map = architectureMap,
               let index = map.nodes.firstIndex(where: { $0.id == nodeID }) else {
             return
@@ -370,21 +732,20 @@ final class AppViewModel {
     }
 
     private func persistMemory(
-        for node: ArchitectureNode,
+        nodeID: String,
+        title: String,
         repoID: String,
         mastery: Mastery,
-        oneLiner: String
+        oneLiner: String,
+        upstream: [String],
+        downstream: [String]
     ) {
         guard let apiClient else { return }
-        let highlight = chainHighlight
-        let upstreamNames = highlight?.upstreamNodes.map(\.label) ?? []
-        let downstreamNames = highlight?.downstreamNodes.map(\.label) ?? []
-
         let request = LearningMemoryUpsertRequest(
-            moduleTitle: node.label,
+            moduleTitle: title,
             oneLiner: oneLiner.trimmingCharacters(in: .whitespacesAndNewlines),
-            upstream: upstreamNames,
-            downstream: downstreamNames,
+            upstream: upstream,
+            downstream: downstream,
             mastery: mastery,
             notes: nil
         )
@@ -394,10 +755,10 @@ final class AppViewModel {
             do {
                 let saved = try await apiClient.upsertMemory(
                     repoID: repoID,
-                    nodeID: node.id,
+                    nodeID: nodeID,
                     request: request
                 )
-                self?.memoryByNodeID[node.id] = saved
+                self?.memoryByNodeID[nodeID] = saved
                 self?.isSavingMemory = false
                 self?.memorySavedFeedback = "已保存"
             } catch {
@@ -410,18 +771,33 @@ final class AppViewModel {
     // MARK: - Quick Open (VS Code / PyCharm / Finder)
 
     func openInEditor(_ editor: String) {
-        guard let apiClient, let repoID = selectedRepoID, let node = selectedNode else { return }
+        guard let apiClient, let repoID = selectedRepoID else { return }
+        let filePath: String
+        let startLine: Int
+        let fileName: String
+        if let module = selectedModule {
+            filePath = module.entryFile
+            startLine = module.entryLine
+            fileName = module.fileName
+        } else if let node = selectedNode {
+            filePath = node.filePath
+            startLine = node.startLine
+            fileName = node.fileName
+        } else {
+            return
+        }
+
         Task { [weak self] in
             do {
                 let jump = try await apiClient.fetchIdeJump(
                     repoID: repoID,
-                    path: node.filePath,
-                    line: node.startLine,
+                    path: filePath,
+                    line: startLine,
                     editor: editor
                 )
                 if let url = URL(string: jump.uri), NSWorkspace.shared.open(url) {
                     let displayName = editor == "pycharm" ? "PyCharm" : "VS Code"
-                    self?.showToast("已在 \(displayName) 打开 \(node.fileName):\(node.startLine)")
+                    self?.showToast("已在 \(displayName) 打开 \(fileName):\(startLine)")
                 } else {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(jump.cliCommand, forType: .string)
@@ -434,9 +810,17 @@ final class AppViewModel {
     }
 
     func revealInFinder() {
-        guard let repo = selectedRepo, let node = selectedNode else { return }
+        guard let repo = selectedRepo else { return }
+        let relativePath: String
+        if let module = selectedModule {
+            relativePath = module.entryFile
+        } else if let node = selectedNode {
+            relativePath = node.filePath
+        } else {
+            return
+        }
         let fileURL = URL(fileURLWithPath: repo.rootPath, isDirectory: true)
-            .appendingPathComponent(node.filePath)
+            .appendingPathComponent(relativePath)
         if FileManager.default.fileExists(atPath: fileURL.path) {
             NSWorkspace.shared.activateFileViewerSelecting([fileURL])
         } else {

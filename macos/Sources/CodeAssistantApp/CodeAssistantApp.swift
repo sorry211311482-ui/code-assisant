@@ -57,6 +57,14 @@ struct CodeAssistantApp: App {
             }
 
             CommandMenu("画布") {
+                Button("返回模块总览") {
+                    viewModel.returnToOverview()
+                }
+                .keyboardShortcut("[", modifiers: [.command])
+                .disabled(viewModel.mapLevel.isOverview)
+
+                Divider()
+
                 Button("放大") {
                     viewModel.zoomIn()
                 }

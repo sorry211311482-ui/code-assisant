@@ -8,9 +8,24 @@ struct ContentView: View {
     var body: some View {
         mainStage
             .inspector(isPresented: $viewModel.isInspectorPresented) {
-                if let node = viewModel.selectedNode, let repo = viewModel.selectedRepo {
-                    NodeInspectorView(viewModel: viewModel, node: node, repo: repo)
-                        .inspectorColumnWidth(min: 340, ideal: 380, max: 460)
+                if let repo = viewModel.selectedRepo {
+                    if let module = viewModel.selectedModule {
+                        NodeInspectorView(
+                            viewModel: viewModel,
+                            target: .module(module),
+                            repo: repo
+                        )
+                        .inspectorColumnWidth(min: 350, ideal: 390, max: 470)
+                    } else if let node = viewModel.selectedNode {
+                        NodeInspectorView(
+                            viewModel: viewModel,
+                            target: .symbol(node),
+                            repo: repo
+                        )
+                        .inspectorColumnWidth(min: 350, ideal: 390, max: 470)
+                    } else {
+                        Color.clear
+                    }
                 } else {
                     Color.clear
                 }
@@ -50,12 +65,16 @@ struct ContentView: View {
                 }
             }
             .onExitCommand {
-                if viewModel.selectedNodeID != nil {
+                if viewModel.hasActiveSelection {
                     withAnimation(.easeOut(duration: 0.16)) {
                         viewModel.clearSelection()
                     }
                 } else if !viewModel.searchQuery.isEmpty {
                     viewModel.searchQuery = ""
+                } else if !viewModel.mapLevel.isOverview {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        viewModel.returnToOverview()
+                    }
                 }
             }
             .task {
@@ -105,16 +124,9 @@ struct ContentView: View {
         case .connected:
             if viewModel.repos.isEmpty && !viewModel.isLoadingRepos {
                 WelcomeView(onChooseFolder: viewModel.presentFolderPicker)
-            } else if let layout = viewModel.graphLayout,
-                      let map = viewModel.architectureMap,
-                      let repo = viewModel.selectedRepo {
+            } else if let repo = viewModel.selectedRepo, hasReadyCanvas {
                 ZStack {
-                    CodeMapCanvasView(
-                        viewModel: viewModel,
-                        layout: layout,
-                        repo: repo,
-                        map: map
-                    )
+                    CodeMapCanvasView(viewModel: viewModel, repo: repo)
 
                     if viewModel.isLoadingMap {
                         loadingOverlay
@@ -129,7 +141,7 @@ struct ContentView: View {
             } else {
                 VStack(spacing: 12) {
                     ProgressView()
-                    Text("正在生成核心架构地图…")
+                    Text(viewModel.mapLevel.isOverview ? "正在生成模块架构总览…" : "正在分析模块内部调用链…")
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                 }
@@ -139,10 +151,18 @@ struct ContentView: View {
         }
     }
 
+    private var hasReadyCanvas: Bool {
+        if viewModel.mapLevel.isOverview {
+            return viewModel.moduleGraphLayout != nil
+        } else {
+            return viewModel.graphLayout != nil || viewModel.moduleGraphLayout != nil
+        }
+    }
+
     private var loadingOverlay: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("刷新地图…")
+            Text(viewModel.mapLevel.isOverview ? "刷新模块总览…" : "加载模块内部符号…")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
         }
@@ -242,7 +262,7 @@ struct ContentView: View {
                 Label("刷新地图", systemImage: "arrow.clockwise")
             }
             .disabled(viewModel.isLoadingMap)
-            .help("刷新当前仓库代码地图 (⌘R)")
+            .help("刷新当前层级地图 (⌘R)")
         }
     }
 
@@ -290,14 +310,17 @@ struct ContentView: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(.tertiary)
 
-            TextField("搜索节点…", text: $viewModel.searchQuery)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
-                .frame(width: 150)
-                .focused($isSearchFocused)
-                .onSubmit {
-                    viewModel.jumpToFirstSearchMatch()
-                }
+            TextField(
+                viewModel.mapLevel.isOverview ? "搜索模块…" : "搜索符号…",
+                text: $viewModel.searchQuery
+            )
+            .textFieldStyle(.plain)
+            .font(.system(size: 12.5))
+            .frame(width: 150)
+            .focused($isSearchFocused)
+            .onSubmit {
+                viewModel.jumpToFirstSearchMatch()
+            }
 
             if !viewModel.searchQuery.isEmpty {
                 let count = viewModel.searchMatchingIDs.count
