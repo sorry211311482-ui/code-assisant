@@ -1,0 +1,127 @@
+[
+  {
+    "id": "smoke-skeleton-001",
+    "feature_id": "F01",
+    "tags": ["smoke"],
+    "description": "校验立项骨架目录、核心文档、项目记忆文件、评估脚本与 .gitignore 安全忽略项完整存在",
+    "grader": "rule:check_skeleton_files",
+    "input": {
+      "required_files": [
+        "README.md",
+        "AGENTS.md",
+        ".gitignore",
+        "feature_list.json",
+        "init.sh",
+        "docs/PRD.md",
+        "docs/spec.md",
+        "docs/模块地图.md",
+        "docs/UI设计.md",
+        "prompts/code_guide_v1.md",
+        "prompts/step_trace_sim_v1.md",
+        "prompts/openui_system_v1.md",
+        "evals/run.py",
+        "evals/cases/smoke.json",
+        "evals/cases/guard.json",
+        "evals/graders/rule_grader.py",
+        "evals/graders/llm_judge.py",
+        "项目记忆/当前状态.md",
+        "项目记忆/经验.md",
+        "项目记忆/错误图鉴.md"
+      ],
+      "required_gitignore_patterns": [
+        "evals/results/",
+        ".env",
+        "node_modules/",
+        "__pycache__/",
+        ".venv/"
+      ]
+    },
+    "expected": {
+      "all_files_exist": true,
+      "all_gitignore_patterns_present": true
+    }
+  },
+  {
+    "id": "smoke-feature-list-001",
+    "feature_id": "F01",
+    "tags": ["smoke"],
+    "description": "校验 feature_list.json 结构合法、条目数在 22-32 之间、owner/category 枚举合法、依赖 DAG 无环且所有 spec 锚点真实存在于 docs/spec.md",
+    "grader": "rule:check_feature_list",
+    "input": {
+      "min_items": 22,
+      "max_items": 32,
+      "allowed_categories": ["infra", "backend", "agent", "sandbox", "frontend", "integration"],
+      "allowed_owners": ["backend-gpt", "backend-opencode", "frontend-gemini", "shared"]
+    },
+    "expected": {
+      "valid_schema": true,
+      "acyclic_depends_on": true,
+      "all_spec_anchors_exist": true
+    }
+  },
+  {
+    "id": "smoke-prompts-001",
+    "feature_id": "F13",
+    "tags": ["smoke"],
+    "description": "校验 prompts/ 下所有版本化提示词模板具备合法 Frontmatter、关键安全/格式约束且无硬编码密钥",
+    "grader": "rule:check_prompt_templates",
+    "input": {
+      "prompts": {
+        "prompts/code_guide_v1.md": ["code_guide_v1", "untrusted_repo_data", "propose_workspace_patch"],
+        "prompts/step_trace_sim_v1.md": ["step_trace_sim_v1", "simulated", "fallback_reason"],
+        "prompts/openui_system_v1.md": ["openui_system_v1", "WorkspaceResponse", "StepExecutionPlayer", "PatchConfirmCard"]
+      }
+    },
+    "expected": {
+      "frontmatter_valid": true,
+      "required_keywords_present": true,
+      "no_hardcoded_secrets": true
+    }
+  },
+  {
+    "id": "smoke-contracts-spec-001",
+    "feature_id": "F01",
+    "tags": ["smoke"],
+    "description": "校验 docs/PRD.md 与 docs/spec.md 包含 DeepSeek 配置约定、StepTrace Schema、OpenUI 组件契约、默认评估通过标准且无硬编码密钥",
+    "grader": "rule:check_spec_and_prd_contracts",
+    "input": {
+      "prd_required_terms": ["guard", "100%", "80%", "90%", "DEEPSEEK_API_KEY", "reference", "workspace"],
+      "spec_required_terms": [
+        "DEEPSEEK_BASE_URL",
+        "https://api.deepseek.com",
+        "deepseek-chat",
+        "deepseek-reasoner",
+        "StepTrace",
+        "fallback_reason",
+        "ArchitectureMap",
+        "StepExecutionPlayer",
+        "DualRepoDiff",
+        "PatchConfirmCard",
+        "LearningMemoryCard",
+        "POST /api/guide/stream",
+        "backend-opencode",
+        "backend-gpt",
+        "frontend-gemini"
+      ]
+    },
+    "expected": {
+      "all_terms_present": true,
+      "no_hardcoded_secrets": true
+    }
+  },
+  {
+    "id": "smoke-memory-state-001",
+    "feature_id": "F01",
+    "tags": ["smoke"],
+    "description": "校验项目记忆/当前状态.md 包含固定四节且行数不超过 60 行",
+    "grader": "rule:check_memory_state",
+    "input": {
+      "max_lines": 60,
+      "required_headings": ["## 目标", "## 现状", "## 下一步", "## 阻塞与待确认"]
+    },
+    "expected": {
+      "within_line_limit": true,
+      "all_headings_present": true
+    }
+  }
+]

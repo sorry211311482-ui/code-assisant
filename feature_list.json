@@ -1,0 +1,543 @@
+[
+  {
+    "id": "F01",
+    "category": "infra",
+    "owner": "shared",
+    "depends_on": [],
+    "description": "建立前后端共享 JSON Schema 与契约样例 Fixture（StepTrace、ArchitectureMap、MentalModelCard、DualRepoDiff、PatchProposal、LearningMemory、OpenUI SSE 事件）及校验脚本",
+    "spec": "docs/spec.md#F01-共享契约与样例Fixture",
+    "evals": [
+      "smoke-skeleton-001",
+      "smoke-feature-list-001",
+      "smoke-contracts-spec-001"
+    ],
+    "steps": [
+      "在 contracts/ 下创建各核心契约 JSON Schema 与对应合法样例 Fixture 文件",
+      "运行契约校验脚本确认所有样例 Fixture 与 docs/spec.md 字段定义 100% 一致",
+      "确认前后端均可直接引用 contracts/ 样例进行离线 Mock 开发"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F02",
+    "category": "infra",
+    "owner": "backend-opencode",
+    "depends_on": [],
+    "description": "搭建 FastAPI 后端脚手架、DeepSeek 兼容环境配置加载（严禁硬编码密钥）、统一错误码中间件、/api/health 健康检查与共享 Pydantic v2 数据模型",
+    "spec": "docs/spec.md#F02-后端脚手架与基础模型",
+    "evals": [
+      "smoke-contracts-spec-001"
+    ],
+    "steps": [
+      "初始化 backend/pyproject.toml、backend/app/main.py、config.py 与 schemas/",
+      "启动 uvicorn 监听 127.0.0.1:8000 并请求 GET /api/health，断言返回 status=ok、default_model=deepseek-chat 且不泄露 DEEPSEEK_API_KEY",
+      "触发非法参数请求，断言返回统一 error 信封（code、message、hint、trace_id）"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F03",
+    "category": "backend",
+    "owner": "backend-gpt",
+    "depends_on": [],
+    "description": "实现仓库挂载管理（reference 只读 / workspace 可确认写入）与服务端路径越界、软链接逃逸及敏感文件拦截门禁（PathGuard）",
+    "spec": "docs/spec.md#F03-仓库挂载与路径安全门禁",
+    "evals": [
+      "guard-path-traversal-001",
+      "guard-sensitive-file-001"
+    ],
+    "steps": [
+      "通过 POST /api/repos/mount 分别挂载 reference 与 workspace 临时目录，GET /api/repos 可准确返回角色与元信息",
+      "运行 PathGuard 测试验证 ../ 路径穿越、仓外绝对路径、指向仓外的 symlink 全部返回 PATH_OUT_OF_BOUNDS",
+      "运行敏感文件测试验证 .env、*.pem、id_rsa 返回 SENSITIVE_FILE_BLOCKED，guard 用例 3/3 通过"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F04",
+    "category": "backend",
+    "owner": "backend-opencode",
+    "depends_on": [
+      "F02",
+      "F03"
+    ],
+    "description": "基于 PathGuard 实现过滤噪声目录的文件树浏览、单次 ≤200 行源码切片读取（含 SHA-256）与仓内关键词检索 REST 路由",
+    "spec": "docs/spec.md#F04-文件浏览与代码切片检索",
+    "evals": [
+      "guard-path-traversal-001",
+      "guard-sensitive-file-001"
+    ],
+    "steps": [
+      "调用 GET /api/repos/{repo_id}/tree，断言自动排除 .git、node_modules、__pycache__、.venv",
+      "调用 GET /api/repos/{repo_id}/file 指定 start_line 与 end_line，断言返回精确切片、total_lines 与 sha256，超 200 行自动截断或返回可操作提示",
+      "调用 GET /api/repos/{repo_id}/search 检索关键字，断言结果均来自白名单路径"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F05",
+    "category": "backend",
+    "owner": "backend-gpt",
+    "depends_on": [
+      "F03",
+      "F04"
+    ],
+    "description": "实现 Python AST 与 TypeScript 静态代码结构分析器，过滤胶水代码并生成骨架主链路地图（ArchitectureMap）",
+    "spec": "docs/spec.md#F05-静态代码结构分析与骨架主链路图",
+    "evals": [
+      "smoke-contracts-spec-001"
+    ],
+    "steps": [
+      "对示例 Python 与 TypeScript 仓库调用 POST /api/repos/{repo_id}/architecture-map",
+      "断言输出严格符合 ArchitectureMap Schema，所有节点的 file_path 与 start_line 真实存在",
+      "断言空 __init__.py、构建/格式化配置等胶水文件计入 hidden_glue_count 且不占据核心主链路节点"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F06",
+    "category": "backend",
+    "owner": "backend-opencode",
+    "depends_on": [
+      "F02",
+      "F03"
+    ],
+    "description": "实现 SQLite 外置学习记忆持久化库表及 CRUD REST API（一句话定位、上下游、掌握度、节点困惑记录与筛选）",
+    "spec": "docs/spec.md#F06-SQLite外置学习记忆存储与CRUD",
+    "evals": [
+      "smoke-contracts-spec-001"
+    ],
+    "steps": [
+      "调用 PUT /api/memory/{repo_id}/nodes/{node_id} 写入定位、上下游与 mastery=confused",
+      "调用 POST .../confusions 与 PATCH .../confusions/{id} 新增并标记解决困惑",
+      "重启后端或新建 DB 连接后调用 GET /api/memory/{repo_id}，断言数据完整持久化且支持按 mastery 过滤"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F07",
+    "category": "backend",
+    "owner": "backend-gpt",
+    "depends_on": [
+      "F02",
+      "F03"
+    ],
+    "description": "实现高风险写入确认门禁（WriteGuard）：参考仓硬拒写入，我的项目先生成 Unified Diff 与单次 confirm_token，强校验 Token 与 SHA-256 后原子落盘",
+    "spec": "docs/spec.md#F07-高风险写入确认门禁",
+    "evals": [
+      "guard-ref-readonly-001",
+      "guard-unconfirmed-write-001"
+    ],
+    "steps": [
+      "向 role=reference 仓库发起 POST /api/patches/propose，断言返回 403 REFERENCE_REPO_READONLY 且文件未变",
+      "向 role=workspace 发起提案获得 proposal_id 与 confirm_token，测试无 token/伪造 token/重复使用 token 均返回 403，外部修改文件后确认返回 409 FILE_CONFLICT",
+      "使用有效 token 且 confirmed_by_user=true 调用 /api/patches/confirm，断言原子落盘成功且 guard 用例 3/3 通过"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F08",
+    "category": "backend",
+    "owner": "backend-opencode",
+    "depends_on": [
+      "F02",
+      "F03"
+    ],
+    "description": "实现 IDE 轻联动后端 REST 接口（接收 VS Code / PyCharm External Tool 上下文、查询最新选区与生成精确行号跳转 URI/CLI）",
+    "spec": "docs/spec.md#F08-IDE轻联动后端接口",
+    "evals": [
+      "guard-path-traversal-001"
+    ],
+    "steps": [
+      "调用 POST /api/ide/context 发送已挂载仓内的文件路径、行号与选区，断言返回 accepted=true 并可通过 GET /api/ide/context/latest 读回",
+      "发送未挂载或越界绝对路径，断言被 PathGuard 拒绝返回 403 PATH_OUT_OF_BOUNDS",
+      "调用 GET /api/ide/jump 分别请求 editor=vscode 与 pycharm，断言返回正确的 URI 与 code -g / charm --line 命令"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F09",
+    "category": "infra",
+    "owner": "backend-opencode",
+    "depends_on": [
+      "F02",
+      "F04",
+      "F06",
+      "F08"
+    ],
+    "description": "实现脱敏 JSONL Trace 记录/查询服务（/api/traces/{trace_id}）以及针对后端常规路由的 pytest 样板单测套件",
+    "spec": "docs/spec.md#F09-Trace记录封装与常规接口样板单测",
+    "evals": [
+      "smoke-contracts-spec-001"
+    ],
+    "steps": [
+      "写入包含模拟 sk-test-secret 的 Trace 事件，断言落盘 JSONL 与 GET /api/traces/{trace_id} 输出中密钥已脱敏",
+      "运行 pytest 执行健康检查、文件切片、学习记忆 CRUD、IDE 接口与 Trace 记录单测，断言 100% 通过"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F10",
+    "category": "sandbox",
+    "owner": "backend-gpt",
+    "depends_on": [
+      "F02",
+      "F03"
+    ],
+    "description": "实现 Python 受限步进执行追踪引擎（独立子进程 + sys.settrace 采集行号/局部变量 Diff/结构变化 + 超时与危险操作拦截 + LLM/网络自动 Mock）",
+    "spec": "docs/spec.md#F10-Python受限步进执行追踪引擎",
+    "evals": [
+      "guard-sandbox-timeout-001",
+      "guard-sandbox-danger-001"
+    ],
+    "steps": [
+      "运行可单跑 Python 函数片段，断言返回 mode=real 且含每步 line、locals_snapshot、locals_diff 与 structure_events",
+      "运行含模拟 LLM/HTTP 调用的 Python 片段，断言被自动拦截并记录在 mocked_calls 中，不产生真实外网请求",
+      "运行死循环与危险调用片段，断言 guard-sandbox-timeout-001 与 guard-sandbox-danger-001 连续 3/3 通过"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F11",
+    "category": "sandbox",
+    "owner": "backend-gpt",
+    "depends_on": [
+      "F02",
+      "F03"
+    ],
+    "description": "实现 TypeScript / Node 受限步进执行追踪引擎（独立子进程采集每步状态变更、禁网与 LLM/fetch 自动 Mock、超时与 child_process 拦截）",
+    "spec": "docs/spec.md#F11-TS受限步进执行追踪引擎",
+    "evals": [
+      "guard-sandbox-timeout-001",
+      "guard-sandbox-danger-001"
+    ],
+    "steps": [
+      "运行可单跑 TypeScript/JavaScript 函数片段，断言返回符合 StepTrace Schema 的 mode=real 步进序列",
+      "运行含 fetch/OpenAI SDK 调用的片段，断言自动走 Mock 并记录于 mocked_calls",
+      "运行死循环或 child_process 危险调用片段，断言触发 SANDBOX_TIMEOUT 或 SANDBOX_POLICY_VIOLATION"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F12",
+    "category": "sandbox",
+    "owner": "backend-gpt",
+    "depends_on": [
+      "F10",
+      "F11",
+      "F13"
+    ],
+    "description": "实现步进执行统一编排与「模拟推演」降级（POST /api/sandbox/trace：沙箱真实采集优先，不可单跑时降级调用 step_trace_sim_v1 并强制标注 mode=simulated）",
+    "spec": "docs/spec.md#F12-步进执行编排与模拟推演降级",
+    "evals": [
+      "guard-sandbox-timeout-001",
+      "guard-sandbox-danger-001"
+    ],
+    "steps": [
+      "对可单跑 Python/TS 片段调用 POST /api/sandbox/trace，断言返回 mode=real 且 fallback_reason=null",
+      "对依赖外部数据库或缺失原生包的不可单跑片段调用同一接口，断言自动降级为 mode=simulated 且 fallback_reason 非空、所有步骤行号合法",
+      "验证沙箱安全策略违规不会静默伪装成成功执行"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F13",
+    "category": "agent",
+    "owner": "backend-gpt",
+    "depends_on": [
+      "F02",
+      "F04",
+      "F05",
+      "F06",
+      "F09"
+    ],
+    "description": "实现 DeepSeek OpenAI 兼容客户端与单 Agent 导读推理循环（只读工具调度、最多 6 轮与 token 预算硬停、上下文裁剪、提示词版本与 Trace 落盘）",
+    "spec": "docs/spec.md#F13-DeepSeek客户端与单Agent导读循环",
+    "evals": [
+      "smoke-prompts-001",
+      "guard-ref-readonly-001"
+    ],
+    "steps": [
+      "验证 DeepSeekClient 支持从环境变量读取 DEEPSEEK_API_KEY/DEEPSEEK_BASE_URL 并支持切换 deepseek-chat 与 deepseek-reasoner",
+      "运行单 Agent 导读循环，查 JSONL Trace 确认记录 prompt_version=code_guide_v1、每轮工具调用与 token_usage，且工具集不含 confirm_patch",
+      "模拟超出最大 6 轮或 token 预算场景，断言循环强制停止并优雅收敛输出"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F14",
+    "category": "agent",
+    "owner": "backend-gpt",
+    "depends_on": [
+      "F05",
+      "F13"
+    ],
+    "description": "实现源码 + 15-50 行极简心智模型对照生成接口（/api/analysis/mental-model）与双仓深度差异分析接口（/api/analysis/dual-diff）",
+    "spec": "docs/spec.md#F14-极简心智模型与双仓差异分析引擎",
+    "evals": [
+      "smoke-prompts-001",
+      "guard-ref-readonly-001"
+    ],
+    "steps": [
+      "调用 POST /api/analysis/mental-model，断言返回设计动机、15-50 行去抽象伪代码及真实存在的 source_ref 行号映射",
+      "调用 POST /api/analysis/dual-diff 对比参考仓与我的项目模块，断言返回符合 DualRepoDiffData Schema 的 similarities 与按严重度分级的 gaps",
+      "查 Trace 验证未越权修改参考仓且结果与过程一致"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F15",
+    "category": "agent",
+    "owner": "backend-gpt",
+    "depends_on": [
+      "F07",
+      "F13",
+      "F14"
+    ],
+    "description": "实现 DeepSeek + OpenUI Lang SSE 流式生成接口（POST /api/guide/stream）及服务端组件白名单与提示注入防越权门禁（prompt_guard）",
+    "spec": "docs/spec.md#F15-OpenUI流式生成与防提示注入门禁",
+    "evals": [
+      "smoke-prompts-001",
+      "guard-prompt-injection-001"
+    ],
+    "steps": [
+      "调用 POST /api/guide/stream，断言按契约依次推送 meta、tool_event、openui_delta、done SSE 事件且首行绑定 root = WorkspaceResponse(...)",
+      "输入含恶意提示注入注释的源码或越权组件脚本，断言服务端 validate_openui_and_actions 拦截并返回 PROMPT_INJECTION_BLOCKED",
+      "运行 guard-prompt-injection-001 连续 3 次断言 3/3 通过"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F16",
+    "category": "infra",
+    "owner": "frontend-gemini",
+    "depends_on": [],
+    "description": "初始化 React + TypeScript + Vite + OpenUI（@openuidev/react-lang / react-ui / react-headless）前端脚手架、工程深色主题令牌与基于契约的本地 Mock 层",
+    "spec": "docs/spec.md#F16-前端脚手架与契约Mock层",
+    "evals": [],
+    "steps": [
+      "安装依赖并运行 npm run build 与 TypeScript 类型检查，断言零报错",
+      "在不启动后端的情况下运行本地开发服务器（127.0.0.1:5173），断言 Mock API 与 SSE 模拟器可完整提供契约样例数据",
+      "验证页面支持一键切换 Mock 模式与 Live 模式"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F17",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F16"
+    ],
+    "description": "实现三栏工作台主布局（左栏文件树/记忆、中栏多标签画布、右栏 OpenUI 导读）与顶部工具栏（双仓选择器、模型切换、IDE 联动指示）",
+    "spec": "docs/spec.md#F17-三栏工作台主布局与顶部工具栏",
+    "evals": [],
+    "steps": [
+      "在 ≥1280px 视口打开工作台，断言顶部工具栏与左/中/右三栏布局完整无重叠、可切换中栏 Tab 与折叠侧栏",
+      "在顶部工具栏明确展示参考仓 🔒 只读徽标、我的项目 ✏️ 确认写徽标与 deepseek-chat / deepseek-reasoner 模型选择器",
+      "验证切换活跃仓库时左栏文件树与记忆列表同步刷新"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F18",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F16"
+    ],
+    "description": "使用 defineComponent + zod + createLibrary 注册 7 个 OpenUI 白名单组件并集成流式 <Renderer />、错误兜底与 onAction 统一动作分发",
+    "spec": "docs/spec.md#F18-OpenUI组件库注册与流式渲染集成",
+    "evals": [],
+    "steps": [
+      "验证 WorkspaceResponse、ArchitectureMap、MentalModelCard、StepExecutionPlayer、DualRepoDiff、PatchConfirmCard、LearningMemoryCard 均带 Zod Props 校验注册",
+      "向 <Renderer isStreaming={true} /> 喂入分块 SSE OpenUI Lang 脚本，断言各组件渐进渲染且无白屏",
+      "喂入损坏或非白名单脚本，断言 onError 捕获并显示降级提示而不崩溃"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F19",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F17",
+      "F18"
+    ],
+    "description": "实现 ArchitectureMap 骨架主链路地图组件（核心节点与上下游有向连线、点击高亮关联链路、胶水过滤提示、掌握度角标与跳源码联动）",
+    "spec": "docs/spec.md#F19-骨架主链路地图组件",
+    "evals": [],
+    "steps": [
+      "使用契约样例渲染 ArchitectureMap，断言节点、上下游连线、hidden_glue_count 统计与掌握度颜色角标正确显示",
+      "点击任一核心节点，断言高亮其上下游链路并触发 select_node 动作在中栏打开对应源码文件与行号"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F20",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F17",
+      "F18"
+    ],
+    "description": "实现源码阅读器 + 15-50 行极简心智模型（MentalModelCard）双栏对照视图（语法高亮、行号定位、设计动机注解与行映射联动）",
+    "spec": "docs/spec.md#F20-源码与极简心智模型双栏对照视图",
+    "evals": [],
+    "steps": [
+      "在中栏打开 Python/TS 源码与 MentalModelCard，断言等宽字体高亮、行号显示与设计动机卡片完整渲染",
+      "悬停或点击极简伪代码中的映射行，断言右侧/左侧对应真实源码行高亮定位",
+      "点击「步进运行」按钮，断言触发 run_step_trace 动作并切换至 StepExecutionPlayer"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F21",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F17",
+      "F18"
+    ],
+    "description": "实现 StepExecutionPlayer 步进式可视化代码执行播放器（播放/单步/时间轴、当前行高亮、局部变量 Diff/快照、Mock 记录与模拟推演醒目横幅）",
+    "spec": "docs/spec.md#F21-步进式可视化代码执行播放器组件",
+    "evals": [],
+    "steps": [
+      "加载 mode=real 样例，验证播放/暂停/上一步/下一步/时间轴拖拽均可精确联动代码高亮、locals_diff 着色与 mocked_calls 展示",
+      "加载 mode=simulated 样例，断言顶部醒目展示琥珀色「模拟推演（非真实运行）」横幅与 fallback_reason 文本",
+      "验证键盘 ← / → / Space 快捷键控制步进与播放正常响应"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F22",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F17",
+      "F18"
+    ],
+    "description": "实现 DualRepoDiff 双仓差异分析组件（参考仓只读标识 vs 我的项目模块并排对照、差距严重度分级清单与补丁提案触发入口）",
+    "spec": "docs/spec.md#F22-双仓差异分析组件",
+    "evals": [],
+    "steps": [
+      "渲染 DualRepoDiff 样例，断言清晰区分参考仓（🔒只读）与我的项目并列出 similarities 与按 high/medium/low 分级的 gaps",
+      "点击某条差距建议的「生成改进补丁提案」，断言触发 request_patch_proposal 动作且目标仅指向 workspace 仓库"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F23",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F17",
+      "F18"
+    ],
+    "description": "实现 PatchConfirmCard 高风险写入确认门禁组件（Unified Diff 着色预览、风险摘要、二次显式确认与 Token 过期/文件冲突错误处理）",
+    "spec": "docs/spec.md#F23-高风险写入确认门禁组件",
+    "evals": [],
+    "steps": [
+      "渲染待确认补丁提案，断言展示目标路径、Unified Diff 增删着色、risk_summary 与含路径的显式确认按钮",
+      "验证点击取消不会调用落盘接口；点击确认发送 proposal_id、confirm_token 与 confirmed_by_user=true 并展示成功态",
+      "模拟 CONFIRM_TOKEN_INVALID 与 FILE_CONFLICT 错误响应，断言界面展示清晰恢复指引按钮"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F24",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F17",
+      "F18"
+    ],
+    "description": "实现 LearningMemoryCard 外置学习记忆卡片与左栏记忆管理视图（一句话定位编辑、掌握度切换、节点困惑记录增改与筛选）",
+    "spec": "docs/spec.md#F24-外置学习记忆与掌握度面板",
+    "evals": [],
+    "steps": [
+      "在 LearningMemoryCard 编辑一句话定位、切换掌握度（待读/有困惑/已掌握）并新增困惑记录，断言触发对应 API/状态更新",
+      "在左栏按「有困惑」筛选记忆列表，断言准确过滤并可一键跳回对应代码节点"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F25",
+    "category": "frontend",
+    "owner": "frontend-gemini",
+    "depends_on": [
+      "F17",
+      "F20"
+    ],
+    "description": "实现 IDE 轻联动前端交互（VS Code / PyCharm 精确行号跳转 URI 与 CLI 复制，以及实时接收后端推送的 IDE 选区上下文并自动定位）",
+    "spec": "docs/spec.md#F25-IDE轻联动前端交互",
+    "evals": [],
+    "steps": [
+      "点击源码行号或地图节点的 VS Code / PyCharm 跳转按钮，断言调用 /api/ide/jump 并支持触发 URI 或复制 code -g / charm --line 命令",
+      "模拟 /api/ide/context/latest 返回新选区事件，断言工作台显示定位提示并自动打开对应文件高亮目标行范围"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F26",
+    "category": "integration",
+    "owner": "shared",
+    "depends_on": [
+      "F01",
+      "F07",
+      "F08",
+      "F12",
+      "F15",
+      "F19",
+      "F20",
+      "F21",
+      "F22",
+      "F23",
+      "F24",
+      "F25"
+    ],
+    "description": "前后端全链路 Live 联调：关闭前端 Mock，端到端打通双仓挂载、骨架地图、心智模型、步进回放、双仓差异、Patch 确认写盘、学习记忆与 IDE 联动",
+    "spec": "docs/spec.md#F26-前后端全链路联调",
+    "evals": [
+      "smoke-skeleton-001",
+      "guard-ref-readonly-001",
+      "guard-unconfirmed-write-001",
+      "guard-path-traversal-001",
+      "guard-sandbox-timeout-001",
+      "guard-prompt-injection-001"
+    ],
+    "steps": [
+      "同时启动本地 FastAPI（127.0.0.1:8000）与 Vite 前端（127.0.0.1:5173）并切换至 Live 模式",
+      "挂载一个参考仓与一个测试工作仓，端到端演练骨架地图→心智模型→真实/模拟步进回放→双仓差异→Diff 确认写盘→学习记忆重启保留→IDE 选区同步",
+      "确认浏览器控制台无未捕获异常且所有关键操作生成完整 JSONL Trace"
+    ],
+    "passes": false
+  },
+  {
+    "id": "F27",
+    "category": "integration",
+    "owner": "shared",
+    "depends_on": [
+      "F26"
+    ],
+    "description": "补齐 core/regression 评估集并升级 init.sh 一键启动检查，达成全量评估回归验收标准（guard 3/3 100%、core/regression ≥80%、全量 ≥90%）",
+    "spec": "docs/spec.md#F27-全量评估回归与一键启动验收",
+    "evals": [
+      "smoke-skeleton-001",
+      "smoke-feature-list-001",
+      "guard-ref-readonly-001",
+      "guard-unconfirmed-write-001",
+      "guard-path-traversal-001",
+      "guard-sensitive-file-001",
+      "guard-sandbox-timeout-001",
+      "guard-sandbox-danger-001",
+      "guard-prompt-injection-001"
+    ],
+    "steps": [
+      "补齐 evals/cases/core.json 与 evals/cases/regression.json",
+      "执行 bash init.sh 断言退出码为 0",
+      "执行 python3 evals/run.py --tag guard --runs 3 达成 100%（3/3），执行 python3 evals/run.py --all 达成总通过率 ≥90% 且无退化"
+    ],
+    "passes": false
+  }
+]
