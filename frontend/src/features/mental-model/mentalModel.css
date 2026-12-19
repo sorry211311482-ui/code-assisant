@@ -1,0 +1,511 @@
+/* ============================================================================
+ * F20: 源码阅读器 + 15-50 行极简心智模型双栏对照视图样式
+ * 复用 tokens.css 深色工程令牌，确保高密度排版与零横向溢出
+ * ============================================================================ */
+
+.mm-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+}
+
+.mm-card--streaming {
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+/* ---------- 头部工具栏 ---------- */
+
+.mm-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mm-header__title-group {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.mm-header__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.mm-header__meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mm-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.mm-action-btn {
+  padding: 3px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* ---------- 设计动机注解卡片（可折叠） ---------- */
+
+.mm-motivation {
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, rgba(22, 31, 48, 0.92), rgba(17, 24, 39, 0.95));
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--accent-primary);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.mm-motivation__toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.15s ease;
+}
+
+.mm-motivation__toggle:hover {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.mm-motivation__toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mm-motivation__subtitle {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.mm-motivation__body {
+  padding: 0 10px 9px 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.mm-motivation__preview {
+  padding: 0 10px 7px 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 当前激活映射联动聚焦条（固定最小高度防止 hover 抖动） ---------- */
+
+.mm-spotlight-slot {
+  min-height: 36px;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.mm-spotlight {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  font-size: 11.5px;
+  color: var(--text-primary);
+  min-width: 0;
+  min-height: 36px;
+}
+
+.mm-spotlight--idle {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.mm-spotlight__info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.mm-spotlight__note {
+  color: var(--text-primary);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mm-spotlight__controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+/* ---------- 双栏对照画布 ---------- */
+
+.mm-dual-grid {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  align-items: stretch;
+}
+
+.mm-dual-grid--dual {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.mm-dual-grid--stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mm-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-code);
+  overflow: hidden;
+}
+
+.mm-pane--source {
+  border-top: 2px solid var(--role-reference);
+}
+
+.mm-pane--pseudo {
+  border-top: 2px solid var(--accent-primary);
+}
+
+.mm-pane__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 9px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px;
+  min-width: 0;
+}
+
+.mm-pane__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mm-pane__sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  flex-shrink: 0;
+}
+
+.mm-pane__filter-btn {
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background: var(--bg-code);
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.mm-pane__filter-btn:hover {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.mm-code-viewport {
+  flex: 1;
+  max-height: 360px;
+  overflow: auto;
+  padding: 6px 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.58;
+  min-width: 0;
+}
+
+/* ---------- 代码行与双向高亮状态 ---------- */
+
+.mm-code-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 1px 8px 1px 4px;
+  min-width: max-content;
+  border-left: 3px solid transparent;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.mm-code-row--in-range {
+  border-left-color: rgba(96, 165, 250, 0.32);
+  background: rgba(96, 165, 250, 0.04);
+}
+
+.mm-code-row--mapped {
+  cursor: pointer;
+}
+
+.mm-code-row--mapped:hover {
+  background: rgba(56, 189, 248, 0.11);
+}
+
+.mm-code-row--selected {
+  background: rgba(148, 163, 184, 0.09);
+}
+
+.mm-code-row--highlighted {
+  background: rgba(56, 189, 248, 0.2) !important;
+  border-left-color: var(--accent-primary) !important;
+}
+
+.mm-code-row--pinned {
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-left-color: var(--status-warning) !important;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.28);
+}
+
+.mm-code-row--placeholder {
+  opacity: 0.78;
+}
+
+.mm-gutter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  width: 38px;
+  flex-shrink: 0;
+  text-align: right;
+  color: var(--text-muted);
+  user-select: none;
+  font-size: 10.5px;
+}
+
+.mm-code-row--highlighted .mm-gutter {
+  color: var(--accent-primary);
+  font-weight: 700;
+}
+
+.mm-code-row--pinned .mm-gutter {
+  color: var(--status-warning);
+  font-weight: 700;
+}
+
+.mm-map-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.mm-code-row--pinned .mm-map-dot {
+  background: var(--status-warning);
+}
+
+.mm-code-text {
+  white-space: pre;
+  color: var(--text-primary);
+  flex: 1;
+}
+
+.mm-link-pill {
+  margin-left: 8px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.5;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--accent-primary);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mm-code-row--pinned .mm-link-pill {
+  border-color: var(--status-warning-border);
+  background: var(--status-warning-bg);
+  color: #fde68a;
+}
+
+.mm-pane__footer-hint {
+  padding: 5px 9px;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(15, 23, 42, 0.65);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* ---------- 语法着色令牌（Dark Slate 高对比工程配色） ---------- */
+
+.mm-tok--plain {
+  color: var(--text-primary);
+}
+
+.mm-tok--keyword {
+  color: #c084fc;
+  font-weight: 500;
+}
+
+.mm-tok--type {
+  color: #fbbf24;
+}
+
+.mm-tok--function {
+  color: #38bdf8;
+}
+
+.mm-tok--string {
+  color: #86efac;
+}
+
+.mm-tok--comment {
+  color: #6b7f9c;
+  font-style: italic;
+}
+
+.mm-tok--number {
+  color: #fb923c;
+}
+
+.mm-tok--decorator {
+  color: #f472b6;
+}
+
+.mm-tok--operator {
+  color: #94a3b8;
+}
+
+/* ---------- 行映射注解清单 ---------- */
+
+.mm-mappings {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mm-mappings__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.mm-mappings__list {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mm-mapping-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  text-align: left;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+  min-width: 0;
+}
+
+.mm-mapping-item:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.mm-mapping-item--active {
+  border-color: var(--accent-primary);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--text-primary);
+}
+
+.mm-mapping-item--pinned {
+  border-color: var(--status-warning-border);
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--text-primary);
+}
+
+.mm-mapping-item__note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 窄屏自适应 ---------- */
+
+@media (max-width: 720px) {
+  .mm-dual-grid--dual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
