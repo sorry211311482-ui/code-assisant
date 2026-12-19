@@ -371,7 +371,7 @@
       "使用契约样例渲染 ArchitectureMap，断言节点、上下游连线、hidden_glue_count 统计与掌握度颜色角标正确显示",
       "点击任一核心节点，断言高亮其上下游链路并触发 select_node 动作在中栏打开对应源码文件与行号"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F20",
