@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path, PureWindowsPath
-from stat import S_ISLNK
+from stat import S_ISLNK, S_ISREG
 
 
 class RepoError(Exception):
@@ -43,6 +44,15 @@ def check_sensitive_path(path: Path) -> None:
 
 
 class PathGuard:
+    def resolve_scope(self, repo_root: Path, scope_path: str) -> Path:
+        """A subtree must be an actual directory, never a link to a wider scope."""
+        resolved = self.resolve_path(repo_root, scope_path)
+        if resolved != repo_root / scope_path:
+            raise _out_of_bounds()
+        if not resolved.is_dir():
+            raise RepoError("INVALID_ARGUMENT", "作用域不是目录。", "请选择仓库内已有的源码目录。", 400)
+        return resolved
+
     @staticmethod
     def require_workspace(role: str) -> None:
         """Check proposal eligibility only. WriteGuard owns confirmation and I/O."""
@@ -53,13 +63,9 @@ class PathGuard:
                 "请选择与参考仓不重叠的 workspace 仓库。",
             )
 
-    def resolve_path(self, repo_root: Path | str, path: Path | str) -> Path:
-        """Return a canonical in-repo path, including prospective new files."""
-        if (
-            not repo_root
-            or not isinstance(repo_root, (Path, str))
-            or not isinstance(path, (Path, str))
-        ):
+    @staticmethod
+    def _relative(path: Path | str) -> Path:
+        if not isinstance(path, (Path, str)):
             raise _out_of_bounds()
         raw = str(path)
         relative = Path(raw)
@@ -73,6 +79,33 @@ class PathGuard:
         ):
             raise _out_of_bounds()
         check_sensitive_path(relative)
+        return relative
+
+    def read_regular(self, repo_root: Path, path: Path | str, *, limit: int = -1) -> bytes:
+        """Read below a validated mount. Pin directories and reject links at open time."""
+        relative = self._relative(path)
+        if not repo_root.is_absolute() or repo_root == repo_root.parent or not relative.name:
+            raise _out_of_bounds()
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        directory = os.open(repo_root, flags)
+        try:
+            for part in relative.parent.parts:
+                child = os.open(part, flags, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            fd = os.open(relative.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        finally:
+            os.close(directory)
+        with os.fdopen(fd, "rb") as stream:
+            if not S_ISREG(os.fstat(fd).st_mode):
+                raise _out_of_bounds()
+            return stream.read(limit)
+
+    def resolve_path(self, repo_root: Path | str, path: Path | str) -> Path:
+        """Return a canonical in-repo path, including prospective new files."""
+        if not repo_root or not isinstance(repo_root, (Path, str)):
+            raise _out_of_bounds()
+        relative = self._relative(path)
 
         try:
             root = Path(repo_root).resolve(strict=True)

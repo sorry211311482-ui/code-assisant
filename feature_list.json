@@ -539,5 +539,26 @@
       "执行 python3 evals/run.py --tag guard --runs 3 达成 100%（3/3），执行 python3 evals/run.py --all 达成总通过率 ≥90% 且无退化"
     ],
     "passes": true
+  },
+  {
+    "id": "F28",
+    "category": "backend",
+    "owner": "backend-gpt",
+    "depends_on": ["F05", "F06", "F09", "F13", "F15"],
+    "description": "按模块聚合 L1 架构、在作用域中钻取 L2 符号，按需生成 DeepSeek 中文导读并离线复用 SQLite 缓存",
+    "spec": "docs/spec.md#F28-L1/L2 分层地图与按需 AI 导读缓存",
+    "evals": [
+      "core-map-python-001",
+      "core-map-typescript-001",
+      "guard-path-traversal-001",
+      "guard-sensitive-file-001",
+      "guard-prompt-injection-001"
+    ],
+    "steps": [
+      "pytest backend/tests/test_f28_layered_map_and_explain.py -q 验证模块依赖、作用域、掌握度、旧 Schema、模拟模型缓存与错误信封",
+      "只读挂载 pi 仓库，5 秒内识别 agent、ai、coding-agent、tui、mcp、p4 及实际依赖边",
+      "执行 pytest backend/tests -q、python3 evals/run.py --all 与 bash init.sh，确认旧功能零回归"
+    ],
+    "passes": true
   }
 ]

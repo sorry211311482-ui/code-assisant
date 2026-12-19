@@ -27,6 +27,7 @@ from .routers import (
     guide,
     health,
     ide,
+    layered_map,
     memory,
     patches,
     repos,
@@ -69,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(repos.router)
     app.include_router(files.router)
     app.include_router(architecture.router)
+    app.include_router(layered_map.router)
     app.include_router(memory.router)
     app.include_router(patches.router)
     app.include_router(ide.router)
