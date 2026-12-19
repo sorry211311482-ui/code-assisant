@@ -35,7 +35,7 @@ code-assisant/
 ├── AGENTS.md                   # 会话接手入口
 ├── README.md                   # 项目说明与启动命令
 ├── feature_list.json           # 唯一功能完成清单（F01-F27）
-├── init.sh                     # 一键环境校验、骨架检查与冒烟评估脚本
+├── init.sh                     # 环境、契约、健康探针、冒烟评估与 Live 启动入口
 ├── docs/
 │   ├── PRD.md                  # 业务目标、边界、自主授权与验收标准
 │   ├── spec.md                 # 本文件：唯一实现依据与前后端契约
@@ -345,13 +345,17 @@ Agent 循环**仅暴露只读检索/分析工具与「只生成提案不落盘�
 - **用例分类**：
   - `smoke`（`evals/cases/smoke.json`）：骨架目录完整性、契约文件与锚点一致性、提示词模板头校验、`feature_list.json` Schema 合法性与无环依赖校验、评估入口自检；
   - `guard`（`evals/cases/guard.json`）：参考仓禁止写入、未确认/无效 Token 跳过写入拦截、路径穿越与软链接逃逸拦截、沙箱超时拦截、沙箱危险操作拦截、提示注入防越权；
-  - `core` / `regression`（随业务功能逐条新增）：骨架主链路精度、15–50 行心智模型质量、真实/模拟步进回放、双仓差异分析、历史故障回归。
+  - `core`（`evals/cases/core.json`）通过主应用路由验证 Python 与 TS 骨架节点、胶水过滤和调用方向，源码切片与 15–50 行心智模型映射，两种语言的真实子进程和缺依赖自动降级，双仓只读差异，重建服务后 SQLite 记忆与地图关联，IDE 选区与两种编辑器跳转，以及七个 OpenUI 组件。普通导读流覆盖根组件和五张只读卡，确认卡仅由明确请求工作仓提案的另一条流生成，止于待确认。
+  - `regression`（`evals/cases/regression.json`）复现共享仓库注册表与文件树契约、路径只保留在前端记忆、IDE 启动首个 null 后的自动定位、回环请求绕过系统代理、SSE 非 2xx 错误信封及危险操作禁止降级。浏览器回归使用 Chromium、Live Vite 与隔离 FastAPI。回归与 Live E2E 各用临时 Vite 缓存目录，隔离已运行工作台的进程锁。
+  - 默认使用临时仓库、SQLite、Trace 和本地确定性兼容响应，不依赖用户密钥或公网。校验真实工具顺序、参数与终态，评估 Trace 记录应用返回的脱敏步骤、工具、用量和提示词版本。固定响应仅验收工程契约，不计为真实模型语义评审。
 - **评分优先级**：确定性规则判定（`evals/graders/rule_grader.py`） > 模型评分（`evals/graders/llm_judge.py`） > 人工抽检。
 - **先行失败校验规则**：业务功能实现前，对应的 `guard` 与 `core` 用例必须真实测出未实现/失败（返回 `FAIL` 与明确 `NOT_IMPLEMENTED` 证据），严禁编写「恒真假绿」用例。
 - **通过标准**：`guard` 连续 3 次 3/3（100%）；`core`/`regression` 非确定性路径 ≥4/5（≥80%），确定性契约 100%；全量 ≥90% 且不退化。
 - **运行命令**：
   - `python3 evals/run.py --tag smoke`
   - `python3 evals/run.py --tag guard --runs 3`
+  - `python3 evals/run.py --tag core`
+  - `python3 evals/run.py --tag regression`
   - `python3 evals/run.py --feature F07`
   - `python3 evals/run.py --case guard-ref-readonly-001`
   - `python3 evals/run.py --all`
@@ -492,3 +496,6 @@ Agent 循环**仅暴露只读检索/分析工具与「只生成提案不落盘�
 ### F27-全量评估回归与一键启动验收
 - **归属**：`shared`
 - **范围**：补齐 `evals/cases/core.json` 与 `regression.json`，更新 `init.sh` 支持一键拉起前后端依赖校验与冒烟检查，实测达成 `guard` 3/3（100%）、`core`/`regression` ≥80%、全量 ≥90% 验收门槛。
+- **自检**：`bash init.sh` 选择 Python 3.11+，按 backend/pyproject.toml 检查运行包，缺失时使用项目 .venv 安装。检查 Node 和 npm，按 Vite 8 要求使用 Node 20.19+（20.x）或 ≥22.12，缺依赖时在 frontend/ 执行 npm ci。用隔离的 ASGI 请求校验 FastAPI 的 GET /api/health，统计功能清单，通过 smoke 校验依赖图、规格锚点与全部契约正反例。无需占用服务端口。
+- **启动**：`bash init.sh --start` 通过自检后在 127.0.0.1 启动 Uvicorn 和 Vite，默认端口 8000 / 5173，可用 `BACKEND_PORT` / `FRONTEND_PORT` 覆盖。设置 `VITE_USE_MOCK=false` 和对应 API 地址，保留用户主动切换的数据源偏好。端口被占用或任一子进程异常退出时返回非零，退出时回收自身启动的进程。Live 启动时若健康响应的 `api_key_configured=false`，自动打开文件仍显示源码，跳过自动心智模型推理并提示配置密钥。页面图标随首页提供，无需额外请求 favicon.ico。
+- **快捷键**：PyCharm External Tools 和 VS Code process task 将编辑器、绝对路径、起始或光标行号和选区分别传给 `scripts/send_selection.py`，由脚本编码 JSON 并仅向本机后端上报，避免把源码拼入 shell 或 JSON 模板。

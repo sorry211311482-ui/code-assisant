@@ -196,6 +196,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
     }
   }, [setLatestIdeContext, setRepos]);
 
+  const missingModelKey = !isMock && health?.api_key_configured === false;
   const openFileInCanvas = useCallback(
     async (
       repoId: string,
@@ -218,7 +219,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
       try {
         const slice = await apiClient.readFileSlice(repoId, path, 1, 200);
         cacheFileSlice(slice);
-        if (slice.total_lines >= 1 && slice.content.trim().length > 0) {
+        if (!missingModelKey && slice.total_lines >= 1 && slice.content.trim().length > 0) {
           const currentModel = workbenchStore.getState().selectedModel;
           const clampedStart = Math.min(Math.max(1, startLine), slice.total_lines);
           const clampedEnd = Math.min(slice.total_lines, Math.max(clampedStart + 40, 22));
@@ -241,7 +242,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
         setLoadingTab(false);
       }
     },
-    [cacheFileSlice, cacheMentalModel, setActiveFile, setCenterTab]
+    [cacheFileSlice, cacheMentalModel, missingModelKey, setActiveFile, setCenterTab]
   );
 
   const loadRepoWorkspaceData = useCallback(
@@ -951,6 +952,7 @@ export function App({ centerSlots, leftSlots }: AppProps = {}) {
             fileSlice={currentFileSlice}
             architectureMap={currentArchitectureMap}
             mentalModel={currentMentalModel}
+            missingModelKey={missingModelKey}
             stepTrace={stepTrace}
             dualRepoDiff={dualRepoDiff}
             patchProposal={activePatchProposal}

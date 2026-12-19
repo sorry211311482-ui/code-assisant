@@ -1,7 +1,7 @@
-"""Deterministic rule graders for smoke and guard evaluation cases.
+"""Deterministic rule graders for local evaluation cases.
 
 Design principles (per agent-app-dev/references/evals.md):
-- Zero heavy third-party dependencies: uses Python standard library only.
+- Load integration dependencies lazily to keep smoke checks lightweight.
 - Smoke graders validate repository skeleton, contracts, feature_list.json DAG,
   prompt templates, and memory constraints.
 - Guard graders invoke the actual backend security/sandbox entrypoints specified
@@ -578,6 +578,13 @@ RULE_GRADERS = {
 
 def grade_with_rule(grader_name: str, case: dict[str, Any], repo_root: Path) -> GradeResult:
     fn = RULE_GRADERS.get(grader_name)
+    if fn is None and {"core", "regression"}.intersection(case.get("tags", [])):
+        try:
+            from .workbench import evaluate
+
+            return evaluate(grader_name, case)
+        except ImportError as exc:
+            return GradeResult(False, f"缺少评估依赖 {exc.name}，请按 README 安装测试依赖")
     if fn is None:
         return GradeResult(passed=False, reason=f"未知规则评分器: {grader_name}")
     return fn(case, repo_root)

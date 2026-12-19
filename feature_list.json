@@ -538,6 +538,6 @@
       "执行 bash init.sh 断言退出码为 0",
       "执行 python3 evals/run.py --tag guard --runs 3 达成 100%（3/3），执行 python3 evals/run.py --all 达成总通过率 ≥90% 且无退化"
     ],
-    "passes": false
+    "passes": true
   }
 ]

@@ -1,0 +1,95 @@
+[
+  {
+    "id": "core-map-python-001", "feature_id": "F05", "tags": ["core"],
+    "description": "Python 跨文件别名调用链与胶水过滤",
+    "grader": "rule:architecture",
+    "input": {"files": {
+      "main.py": "from engine.loop import tick as step\n\ndef run():\n    return step()\n",
+      "engine/loop.py": "from .worker import work\ndef tick():\n    return work(7)\n",
+      "engine/worker.py": "def work(value):\n    return value * 2\n",
+      "engine/__init__.py": "", "setup.py": "def build(): pass\n"
+    }},
+    "expected": {
+      "nodes": {"run": ["main.py", 3], "tick": ["engine/loop.py", 2], "work": ["engine/worker.py", 1]},
+      "calls": [["run", "tick"], ["tick", "work"]], "glue": ["engine/__init__.py", "setup.py"]
+    }
+  },
+  {
+    "id": "core-map-typescript-001", "feature_id": "F05", "tags": ["core"],
+    "description": "TS 导入别名与上下游调用，排除构建配置和声明文件",
+    "grader": "rule:architecture",
+    "input": {"files": {
+      "src/main.ts": "import { tick as step } from './loop';\nexport function run() { return step(); }\n",
+      "src/loop.ts": "import { work } from './worker';\nexport function tick() { return work(7); }\n",
+      "src/worker.ts": "export function work(value: number) { return value * 2; }\n",
+      "vite.config.ts": "export default {};\n", "src/env.d.ts": "declare function env(): void;\n"
+    }},
+    "expected": {
+      "nodes": {"run": ["src/main.ts", 2], "tick": ["src/loop.ts", 2], "work": ["src/worker.ts", 1]},
+      "calls": [["run", "tick"], ["tick", "work"]], "glue": ["vite.config.ts", "src/env.d.ts"]
+    }
+  },
+  {
+    "id": "core-mental-model-001", "feature_id": "F14", "tags": ["core"],
+    "description": "限定选区生成心智模型，对照动机、伪代码与真实来源",
+    "grader": "rule:mental_model",
+    "input": {"path": "engine/loop.py", "start_line": 2, "end_line": 8},
+    "expected": {"min_lines": 15, "max_lines": 50, "mapping": [[5, 3], [8, 6]], "tools": ["read_code_slice"]}
+  },
+  {
+    "id": "core-real-python-001", "feature_id": "F10", "tags": ["core"],
+    "description": "Python 真实子进程执行、变量变更及 LLM Mock",
+    "grader": "rule:step_trace",
+    "input": {"language": "python", "snippet": "n = 4\nn += 3\nreply = llm.complete('hello')\nprint(n)"},
+    "expected": {"mode": "real", "runner": "run_python_trace", "mock": "llm_mock", "n": 7}
+  },
+  {
+    "id": "core-real-typescript-001", "feature_id": "F11", "tags": ["core"],
+    "description": "TypeScript 真实 Node 子进程执行、变量变更及 fetch Mock",
+    "grader": "rule:step_trace",
+    "input": {"language": "typescript", "snippet": "let n: number = 4;\nn += 3;\nconst res = await fetch('https://offline.invalid/');\nconsole.log(n);"},
+    "expected": {"mode": "real", "runner": "run_ts_trace", "mock": "http_mock", "n": 7}
+  },
+  {
+    "id": "core-simulated-python-001", "feature_id": "F12", "tags": ["core"],
+    "description": "Python 缺少原生数据库驱动时自动模拟且绑定原始行号",
+    "grader": "rule:step_trace",
+    "input": {"language": "python", "start_line": 10, "snippet": "import missing_native_db\nrows = missing_native_db.load(7)"},
+    "expected": {"mode": "simulated", "runner": "run_python_trace", "reason": "外部依赖"}
+  },
+  {
+    "id": "core-simulated-typescript-001", "feature_id": "F12", "tags": ["core"],
+    "description": "TS 导入缺失模块时自动模拟且绑定原始行号",
+    "grader": "rule:step_trace",
+    "input": {"language": "typescript", "start_line": 10, "snippet": "import db from 'native-driver';\nconst rows = db.load(7);"},
+    "expected": {"mode": "simulated", "runner": "run_ts_trace", "reason": "外部模块"}
+  },
+  {
+    "id": "core-dual-diff-001", "feature_id": "F14", "tags": ["core"],
+    "description": "双仓读切片和依赖图，差距按严重性排序，角色颠倒拒绝",
+    "grader": "rule:dual_diff",
+    "input": {"reference_module": "engine/loop.py", "workspace_module": "app/runner.py", "focus": "状态隔离"},
+    "expected": {"severity": ["high", "medium"], "tools": ["read_code_slice", "read_code_slice", "extract_architecture_map", "extract_architecture_map"]}
+  },
+  {
+    "id": "core-memory-001", "feature_id": "F06", "tags": ["core"],
+    "description": "创建节点与困惑，更新掌握度后重建应用和数据库连接，核对地图关联及跨仓隔离",
+    "grader": "rule:learning_memory",
+    "input": {"module_title": "tick", "one_liner": "执行同一轮任务", "mastery": "confused", "upstream": ["run"], "downstream": ["work"]},
+    "expected": {"mastery": "mastered", "question": "快照何时创建？", "answer": "进入本轮时"}
+  },
+  {
+    "id": "core-ide-001", "feature_id": "F08", "tags": ["core"],
+    "description": "含空格和中文的绝对路径，回传选区并精确生成两种编辑器 URI 和 CLI",
+    "grader": "rule:ide_jump",
+    "input": {"path": "src/执行 入口.py", "line": 3, "end_line": 4, "selection": "    value = 7\n    return value"},
+    "expected": {"editors": ["vscode", "pycharm"]}
+  },
+  {
+    "id": "core-openui-001", "feature_id": "F15", "tags": ["core"],
+    "description": "跨两条真实 SSE 流验证七组件，确认卡仅来自显式工作仓提案且不写盘",
+    "grader": "rule:openui",
+    "input": {"question": "说明任务调度与状态差异", "proposal": "请为我的项目生成补丁，增加返回值检查"},
+    "expected": {"components": ["WorkspaceResponse", "ArchitectureMap", "MentalModelCard", "StepExecutionPlayer", "DualRepoDiff", "LearningMemoryCard", "PatchConfirmCard"], "finish": ["completed", "confirmation_required"]}
+  }
+]

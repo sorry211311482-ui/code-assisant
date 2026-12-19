@@ -529,6 +529,7 @@ def test_f26_full_stack_live_e2e_all_9_journeys(tmp_path: Path) -> None:
 
     frontend_env = {
         **os.environ,
+        "CODE_ASSISANT_VITE_CACHE_DIR": str(tmp_path / "vite-cache"),
         "BROWSER": "none",
         "VITE_USE_MOCK": "false",
         "VITE_API_BASE_URL": backend_url,

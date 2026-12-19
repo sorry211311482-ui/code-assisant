@@ -60,6 +60,7 @@ export interface CenterCanvasProps {
   fileSlice: FileSliceResponse | null;
   architectureMap: ArchitectureMapData | null;
   mentalModel: MentalModelCardData | null;
+  missingModelKey?: boolean;
   stepTrace: StepTrace | null;
   dualRepoDiff: DualRepoDiffData | null;
   patchProposal: PatchProposal | null;
@@ -117,6 +118,7 @@ export function CenterCanvas({
   fileSlice,
   architectureMap,
   mentalModel,
+  missingModelKey = false,
   stepTrace,
   dualRepoDiff,
   patchProposal,
@@ -544,7 +546,11 @@ export function CenterCanvas({
                     </>
                   ) : (
                     <div style={{ color: "var(--text-muted)", fontSize: 12 }}>
-                      正在加载极简心智模型...
+                      {missingModelKey
+                        ? "要生成极简心智模型，请在启动终端设置 DEEPSEEK_API_KEY，重启工作台后刷新页面。"
+                        : loadingTab
+                          ? "正在加载极简心智模型..."
+                          : "暂无极简心智模型，请选择有源码的文件或检查模型服务后重试。"}
                     </div>
                   )}
                 </section>
