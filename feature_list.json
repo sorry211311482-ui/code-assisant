@@ -354,7 +354,7 @@
       "向 <Renderer isStreaming={true} /> 喂入分块 SSE OpenUI Lang 脚本，断言各组件渐进渲染且无白屏",
       "喂入损坏或非白名单脚本，断言 onError 捕获并显示降级提示而不崩溃"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F19",
