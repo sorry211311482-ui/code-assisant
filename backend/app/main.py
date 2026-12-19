@@ -7,6 +7,7 @@ from app.config import Settings
 from app.errors import install_exception_handlers
 from app.routers.files import router as files_router
 from app.routers.health import router as health_router
+from app.routers.memory import router as memory_router
 from app.routers.repos import router as repos_router
 
 APP_VERSION = "0.1.0"
@@ -29,6 +30,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(repos_router)
     app.include_router(files_router)
+    app.include_router(memory_router)
 
     @app.post("/api/_validation_probe")
     def _validation_probe(payload: _ValidationProbe) -> dict[str, int]:
