@@ -216,7 +216,7 @@
       "运行含 fetch/OpenAI SDK 调用的片段，断言自动走 Mock 并记录于 mocked_calls",
       "运行死循环或 child_process 危险调用片段，断言触发 SANDBOX_TIMEOUT 或 SANDBOX_POLICY_VIOLATION"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F12",
