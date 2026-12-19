@@ -72,7 +72,7 @@
       "调用 GET /api/repos/{repo_id}/file 指定 start_line 与 end_line，断言返回精确切片、total_lines 与 sha256，超 200 行自动截断或返回可操作提示",
       "调用 GET /api/repos/{repo_id}/search 检索关键字，断言结果均来自白名单路径"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F05",
