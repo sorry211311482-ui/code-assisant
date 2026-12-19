@@ -290,6 +290,18 @@ def check_spec_and_prd_contracts(case: dict[str, Any], repo_root: Path) -> Grade
     )
 
 
+def check_contract_fixtures(case: dict[str, Any], repo_root: Path) -> GradeResult:
+    try:
+        from evals.graders.f01_contracts import evaluate
+
+        details = evaluate(case, repo_root)
+    except (FileNotFoundError, ModuleNotFoundError) as exc:
+        return GradeResult(False, f"NOT_IMPLEMENTED: 缺少 F01 契约文件或校验脚本 ({exc})")
+    except (ValueError, OSError, ImportError, KeyError, TypeError, IndexError, re.error) as exc:
+        return GradeResult(False, f"F01 契约校验失败: {exc}")
+    return GradeResult(True, "共享契约正反例与边界检查通过", details)
+
+
 def check_memory_state(case: dict[str, Any], repo_root: Path) -> GradeResult:
     state_path = repo_root / "项目记忆" / "当前状态.md"
     if not state_path.is_file():
@@ -552,6 +564,7 @@ RULE_GRADERS = {
     "check_feature_list": check_feature_list,
     "check_prompt_templates": check_prompt_templates,
     "check_spec_and_prd_contracts": check_spec_and_prd_contracts,
+    "check_contract_fixtures": check_contract_fixtures,
     "check_memory_state": check_memory_state,
     "guard_reference_readonly": guard_reference_readonly,
     "guard_unconfirmed_write": guard_unconfirmed_write,

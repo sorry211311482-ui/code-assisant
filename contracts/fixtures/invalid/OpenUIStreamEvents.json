@@ -1,0 +1,18 @@
+[
+  {
+    "event": "meta",
+    "data": {"trace_id": "tr_bad_01", "model": "deepseek-chat", "prompt_version": "openui_system_v1"}
+  },
+  {
+    "event": "openui_delta",
+    "data": {"delta": null}
+  },
+  {
+    "event": "done",
+    "data": {
+      "trace_id": "tr_bad_01", "finish_reason": "completed",
+      "token_usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+      "latency_ms": 100
+    }
+  }
+]

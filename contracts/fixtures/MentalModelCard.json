@@ -1,0 +1,13 @@
+{
+  "title": "为什么等一轮结束再合并结果",
+  "design_motivation": "让同一轮的任务看到相同的输入快照。即使任务完成顺序改变，后续任务也只会读到完整的一轮结果。",
+  "source_ref": {"repo_id": "repo_ref_01", "file_path": "engine/loop.py", "start_line": 12, "end_line": 36},
+  "minimal_pseudocode": "def tick(queue, state):\n    batch = queue.take_ready()\n    if not batch:\n        return state\n    snapshot = copy(state)\n    results = []\n    for task in batch:\n        if not callable(task):\n            raise InvalidTask(task)\n        output = run_one(task(snapshot))\n        results.append(output)\n    for result in results:\n        state.merge(result)\n    queue.schedule_next(state)\n    return state",
+  "line_mappings": [
+    {"pseudo_line": 2, "source_line": 14, "note": "一次取出已就绪的任务"},
+    {"pseudo_line": 5, "source_line": 19, "note": "本轮共用只读快照"},
+    {"pseudo_line": 8, "source_line": 23, "note": "在分发前检查任务是否可调用"},
+    {"pseudo_line": 13, "source_line": 31, "note": "集中提交本轮结果"},
+    {"pseudo_line": 14, "source_line": 35, "note": "从更新后的状态推导下一批任务"}
+  ]
+}

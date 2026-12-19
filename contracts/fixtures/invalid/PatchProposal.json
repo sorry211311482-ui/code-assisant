@@ -1,0 +1,10 @@
+{
+  "proposal_id": "proposal_demo_02",
+  "repo_id": "repo_workspace_01",
+  "target_path": "app/runner.py",
+  "confirm_token": "",
+  "expires_at": "2026-12-19T17:15:00+08:00",
+  "unified_diff": "--- a/app/runner.py\n+++ b/app/runner.py\n@@ -3 +3 @@\n-    for task in tasks:\n+    for index, task in enumerate(tasks):\n",
+  "risk_summary": "增加未使用的下标变量。",
+  "base_sha256": "e89c06b067ef9a7401e7501a5c6de8b8642133a855a765cc4202c39d9d7208c3"
+}

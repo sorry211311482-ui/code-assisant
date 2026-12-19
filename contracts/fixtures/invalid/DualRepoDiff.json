@@ -1,0 +1,12 @@
+{
+  "reference_repo_id": "repo_ref_01",
+  "workspace_repo_id": "repo_workspace_01",
+  "module_pair": {"ref_path": "engine/loop.py", "workspace_path": "app/runner.py"},
+  "similarities": [],
+  "gaps": [
+    {
+      "title": "缺少类型检查", "severity": "critical", "ref_evidence": "engine/loop.py:23",
+      "workspace_status": "直接执行任务。", "suggestion": "先确认任务可调用。"
+    }
+  ]
+}

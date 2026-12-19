@@ -1,0 +1,10 @@
+{
+  "proposal_id": "proposal_demo_01",
+  "repo_id": "repo_workspace_01",
+  "target_path": "app/runner.py",
+  "confirm_token": "offline-fixture-not-a-live-token",
+  "expires_at": "2026-12-19T17:15:00+08:00",
+  "unified_diff": "--- a/app/runner.py\n+++ b/app/runner.py\n@@ -1,5 +1,7 @@\n def run(tasks):\n     results = []\n-    for task in tasks:\n+    for index, task in enumerate(tasks):\n+        if not callable(task):\n+            raise TypeError(f'task {index} is not callable')\n         results.append(task())\n     return results\n",
+  "risk_summary": "不可调用的任务将触发带下标的 TypeError。依赖旧异常文本的测试需要同步调整。",
+  "base_sha256": "e89c06b067ef9a7401e7501a5c6de8b8642133a855a765cc4202c39d9d7208c3"
+}

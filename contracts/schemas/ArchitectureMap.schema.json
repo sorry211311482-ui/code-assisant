@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ArchitectureMap",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["repo_id", "nodes", "edges", "hidden_glue_count"],
+  "properties": {
+    "repo_id": {"type": "string", "pattern": "\\S"},
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "role_summary", "file_path", "start_line", "mastery", "is_core"],
+        "properties": {
+          "id": {"type": "string", "pattern": "\\S"},
+          "label": {"type": "string"},
+          "role_summary": {"type": "string"},
+          "file_path": {"type": "string", "pattern": "\\S"},
+          "start_line": {"type": "integer", "minimum": 1},
+          "mastery": {"type": "string", "enum": ["unread", "confused", "mastered"]},
+          "is_core": {"type": "boolean"}
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from_id", "to_id", "relation"],
+        "properties": {
+          "from_id": {"type": "string", "pattern": "\\S"},
+          "to_id": {"type": "string", "pattern": "\\S"},
+          "relation": {"type": "string"}
+        }
+      }
+    },
+    "hidden_glue_count": {"type": "integer", "minimum": 0}
+  }
+}

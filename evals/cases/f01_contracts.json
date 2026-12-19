@@ -1,0 +1,27 @@
+[
+  {
+    "id": "smoke-f01-contracts-001",
+    "feature_id": "F01",
+    "tags": ["smoke", "guard"],
+    "description": "按共享 Schema 接受离线样例、拒绝反例，检查步数、降级原因、行号映射和 SSE 事件边界",
+    "grader": "rule:check_contract_fixtures",
+    "input": {
+      "contracts": [
+        "StepTrace", "ArchitectureMap", "MentalModelCard", "DualRepoDiff",
+        "PatchProposal", "LearningMemory", "OpenUIStreamEvents"
+      ]
+    },
+    "expected": {
+      "variants": ["StepTrace.simulated", "OpenUIStreamEvents.error"],
+      "invalid_fields": {
+        "StepTrace": "fallback_reason",
+        "ArchitectureMap": "nodes[0].mastery",
+        "MentalModelCard": "minimal_pseudocode",
+        "DualRepoDiff": "gaps[0].severity",
+        "PatchProposal": "confirm_token",
+        "LearningMemory": "confusions[0].resolved",
+        "OpenUIStreamEvents": "[1].data.delta"
+      }
+    }
+  }
+]

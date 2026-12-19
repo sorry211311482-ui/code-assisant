@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "MentalModelCard",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "design_motivation", "source_ref", "minimal_pseudocode", "line_mappings"],
+  "properties": {
+    "title": {"type": "string", "pattern": "\\S"},
+    "design_motivation": {"type": "string", "pattern": "\\S"},
+    "source_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo_id", "file_path", "start_line", "end_line"],
+      "properties": {
+        "repo_id": {"type": "string", "pattern": "\\S"},
+        "file_path": {"type": "string", "pattern": "\\S"},
+        "start_line": {"type": "integer", "minimum": 1},
+        "end_line": {"type": "integer", "minimum": 1}
+      }
+    },
+    "minimal_pseudocode": {
+      "type": "string",
+      "description": "15–50 行，支持 LF 与 CRLF，最后一个换行符不额外计行。",
+      "pattern": "^(?:[^\\r\\n]*\\r?\\n){14,49}[^\\r\\n]+(?:\\r?\\n)?(?![\\s\\S])"
+    },
+    "line_mappings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pseudo_line", "source_line", "note"],
+        "properties": {
+          "pseudo_line": {"type": "integer", "minimum": 1},
+          "source_line": {"type": "integer", "minimum": 1},
+          "note": {"type": "string"}
+        }
+      }
+    }
+  }
+}

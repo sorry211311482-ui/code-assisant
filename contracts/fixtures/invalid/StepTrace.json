@@ -1,0 +1,21 @@
+{
+  "trace_id": "st_bad_reason",
+  "repo_id": "repo_workspace_01",
+  "file_path": "app/resume.ts",
+  "language": "typescript",
+  "entry_symbol": "resume",
+  "mode": "simulated",
+  "fallback_reason": "",
+  "code_lines": [{"line": 10, "text": "async function resume(id: number) {"}],
+  "mocked_calls": [],
+  "steps": [
+    {
+      "index": 0, "line": 10, "function": "resume", "event": "call",
+      "locals_snapshot": {"id": 7},
+      "locals_diff": {"added": {"id": 7}, "changed": {}, "removed": []},
+      "structure_events": [], "stdout_delta": "", "explanation": "进入恢复函数。"
+    }
+  ],
+  "truncated": false,
+  "duration_ms": 0
+}

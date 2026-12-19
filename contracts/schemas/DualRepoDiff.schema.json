@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DualRepoDiff",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reference_repo_id", "workspace_repo_id", "module_pair", "similarities", "gaps"],
+  "properties": {
+    "reference_repo_id": {"type": "string", "pattern": "\\S"},
+    "workspace_repo_id": {"type": "string", "pattern": "\\S"},
+    "module_pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref_path"],
+      "properties": {
+        "ref_path": {"type": "string", "pattern": "\\S"},
+        "workspace_path": {"type": "string", "pattern": "\\S"}
+      }
+    },
+    "similarities": {"type": "array", "items": {"type": "string"}},
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "severity", "ref_evidence", "workspace_status", "suggestion"],
+        "properties": {
+          "title": {"type": "string", "pattern": "\\S"},
+          "severity": {"type": "string", "enum": ["high", "medium", "low"]},
+          "ref_evidence": {"type": "string"},
+          "workspace_status": {"type": "string"},
+          "suggestion": {"type": "string"}
+        }
+      }
+    }
+  }
+}

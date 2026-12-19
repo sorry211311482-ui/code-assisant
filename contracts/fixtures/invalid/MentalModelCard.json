@@ -1,0 +1,7 @@
+{
+  "title": "合并任务结果",
+  "design_motivation": "隔离同一轮任务的输入与输出。",
+  "source_ref": {"repo_id": "repo_ref_01", "file_path": "engine/loop.py", "start_line": 12, "end_line": 36},
+  "minimal_pseudocode": "def tick(queue, state):\n    batch = queue.take_ready()\n    if not batch:\n        return state\n    snapshot = copy(state)\n    results = []\n    for task in batch:\n        if not callable(task):\n            raise InvalidTask(task)\n        output = run_one(task(snapshot))\n        results.append(output)\n    for result in results:\n        state.merge(result)\n    return state",
+  "line_mappings": [{"pseudo_line": 2, "source_line": 14, "note": "获取任务"}]
+}
