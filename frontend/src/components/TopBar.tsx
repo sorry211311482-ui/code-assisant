@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useState, type FormEvent, type ReactNode } from "react";
 import {
   Cpu,
   FolderPlus,
@@ -18,13 +18,28 @@ import type { DataSourceMode } from "../api";
 import type {
   HealthResponse,
   IdeContextEvent,
+  IdeContextLatestResponse,
   IdeJumpResponse,
   MountRepoRequest,
   RepoInfo,
   RepoLanguageHint,
   RepoRole,
 } from "../contracts/types";
-import { AVAILABLE_MODELS, type ModelId } from "../state/workbenchStore";
+import {
+  IdeBridgePopover,
+  IdeContextToast,
+  buildGuidePromptFromIdeContext,
+  copyTextToClipboard,
+  useIdeContextPolling,
+  type JumpEditor,
+} from "../features/ide-bridge";
+import "../features/ide-bridge/ideBridge.css";
+import {
+  AVAILABLE_MODELS,
+  useWorkbenchStore,
+  workbenchStore,
+  type ModelId,
+} from "../state/workbenchStore";
 
 export interface TopBarProps {
   repos: RepoInfo[];
@@ -48,6 +63,17 @@ export interface TopBarProps {
   onToggleDataSourceMode: () => void;
   onRefresh: () => void;
   onLocateIdeContext?: (evt: IdeContextEvent) => void;
+  onOpenGuideEntry?: (evt: IdeContextEvent, prompt: string) => void;
+  onFetchLatestIdeContext?: () => Promise<IdeContextLatestResponse>;
+  onRequestIdeJump?: (
+    repoId: string,
+    filePath: string,
+    line: number,
+    editor: JumpEditor
+  ) => Promise<IdeJumpResponse>;
+  onOpenIdeUri?: (uri: string, jump: IdeJumpResponse) => void;
+  enableIdePolling?: boolean;
+  idePollIntervalMs?: number;
   onToggleLeft: () => void;
   onToggleRight: () => void;
   extraSlot?: ReactNode;
@@ -75,6 +101,12 @@ export function TopBar({
   onToggleDataSourceMode,
   onRefresh,
   onLocateIdeContext,
+  onOpenGuideEntry,
+  onFetchLatestIdeContext,
+  onRequestIdeJump,
+  onOpenIdeUri,
+  enableIdePolling = true,
+  idePollIntervalMs = 3000,
   onToggleLeft,
   onToggleRight,
   extraSlot,
@@ -88,10 +120,93 @@ export function TopBar({
   const [mountError, setMountError] = useState<string | null>(null);
   const [mounting, setMounting] = useState(false);
 
+  const activeFile = useWorkbenchStore((s) => s.activeFile);
+  const ideBridgeStatus = useWorkbenchStore((s) => s.ideBridgeStatus);
+  const idePollingEnabled = useWorkbenchStore((s) => s.idePollingEnabled);
+  const ideAutoLocate = useWorkbenchStore((s) => s.ideAutoLocate);
+  const idePollingError = useWorkbenchStore((s) => s.idePollingError);
+  const ideContextToast = useWorkbenchStore((s) => s.ideContextToast);
+  const ideContextHistory = useWorkbenchStore((s) => s.ideContextHistory);
+
+  const receiveIdeContextEvent = useWorkbenchStore((s) => s.receiveIdeContextEvent);
+  const applyIdeContextLocation = useWorkbenchStore((s) => s.applyIdeContextLocation);
+  const dismissIdeContextToast = useWorkbenchStore((s) => s.dismissIdeContextToast);
+  const toggleIdePolling = useWorkbenchStore((s) => s.toggleIdePolling);
+  const toggleIdeAutoLocate = useWorkbenchStore((s) => s.toggleIdeAutoLocate);
+  const setIdeBridgeStatus = useWorkbenchStore((s) => s.setIdeBridgeStatus);
+  const setIdeJumpPreview = useWorkbenchStore((s) => s.setIdeJumpPreview);
+  const setRightCollapsed = useWorkbenchStore((s) => s.setRightCollapsed);
+  const setIdeGuidePrompt = useWorkbenchStore((s) => s.setIdeGuidePrompt);
+
+  const locateContextEvent = useCallback(
+    (evt: IdeContextEvent) => {
+      onLocateIdeContext?.(evt);
+      applyIdeContextLocation(evt);
+    },
+    [applyIdeContextLocation, onLocateIdeContext]
+  );
+
+  const handleOpenGuideForContext = useCallback(
+    (evt: IdeContextEvent) => {
+      locateContextEvent(evt);
+      setRightCollapsed(false);
+      const matchedRepo = repos.find((r) => r.repo_id === evt.repo_id);
+      const prompt = buildGuidePromptFromIdeContext(evt, matchedRepo?.name);
+      setIdeGuidePrompt(prompt);
+      if (onOpenGuideEntry) {
+        onOpenGuideEntry(evt, prompt);
+      } else {
+        void copyTextToClipboard(prompt);
+      }
+      dismissIdeContextToast();
+    },
+    [
+      dismissIdeContextToast,
+      locateContextEvent,
+      onOpenGuideEntry,
+      repos,
+      setIdeGuidePrompt,
+      setRightCollapsed,
+    ]
+  );
+
+  const { polling, pollNow } = useIdeContextPolling({
+    enabled: enableIdePolling && idePollingEnabled,
+    intervalMs: idePollIntervalMs,
+    initialEvent: latestIdeContext,
+    fetchLatest: onFetchLatestIdeContext,
+    onNewEvent: (evt, isInitial) => {
+      const isNew = receiveIdeContextEvent(evt, { isInitial });
+      if (isNew && !isInitial && workbenchStore.getState().ideAutoLocate) {
+        onLocateIdeContext?.(evt);
+        applyIdeContextLocation(evt);
+      }
+    },
+    onPollSuccess: (evt) => {
+      if (evt) {
+        setIdeBridgeStatus("connected", null);
+      } else if (!latestIdeContext) {
+        setIdeBridgeStatus("idle", null);
+      }
+    },
+    onPollError: (message) => {
+      setIdeBridgeStatus("error", message);
+    },
+  });
+
   const refRepos = repos.filter((r) => r.role === "reference");
   const wsRepos = repos.filter((r) => r.role === "workspace");
   const isMock = dataSourceMode === "mock";
   const ideConnected = Boolean(latestIdeContext);
+  const effectiveBridgeStatus =
+    ideBridgeStatus === "error"
+      ? "error"
+      : ideConnected
+        ? "connected"
+        : ideBridgeStatus;
+  const toastRepo = ideContextToast
+    ? repos.find((r) => r.repo_id === ideContextToast.event.repo_id) ?? null
+    : null;
 
   const handleMountSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -289,7 +404,15 @@ export function TopBar({
         <button
           type="button"
           data-testid="ide-status-indicator"
-          className={`wb-badge ${ideConnected ? "wb-badge--success" : "wb-badge--muted"}`}
+          data-ide-status={effectiveBridgeStatus}
+          data-has-toast={ideContextToast ? "true" : "false"}
+          className={`wb-badge ${
+            effectiveBridgeStatus === "error" && !ideConnected
+              ? "wb-badge--danger"
+              : ideConnected
+                ? "wb-badge--success"
+                : "wb-badge--muted"
+          }`}
           style={{ cursor: "pointer" }}
           onClick={() => {
             setIdeOpen((v) => !v);
@@ -297,8 +420,8 @@ export function TopBar({
           }}
           title={
             latestIdeContext
-              ? `最新 IDE 选区: ${latestIdeContext.editor} · ${latestIdeContext.relative_path}:${latestIdeContext.line}`
-              : "等待 VS Code / PyCharm External Tool 上下文推送"
+              ? `最新 IDE 选区: ${latestIdeContext.editor} · ${latestIdeContext.relative_path}:${latestIdeContext.line}（轮询${idePollingEnabled ? "已开启" : "已暂停"}）`
+              : "等待 VS Code / PyCharm External Tool 上下文推送（点击打开配置指南与精确跳转）"
           }
         >
           <Link2 size={11} />
@@ -398,82 +521,51 @@ export function TopBar({
         </form>
       )}
 
-      {/* IDE 联动状态与跳转预览 Popover */}
+      {/* IDE 联动状态、精确跳转与配置指南 Popover（F25） */}
       {ideOpen && (
-        <div data-testid="ide-status-popover" className="wb-popover">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <strong style={{ fontSize: 12.5 }}>IDE 轻联动状态（VS Code / PyCharm）</strong>
-            <button
-              type="button"
-              className="wb-icon-btn"
-              onClick={() => setIdeOpen(false)}
-              aria-label="关闭 IDE 状态面板"
-            >
-              <X size={12} />
-            </button>
-          </div>
+        <IdeBridgePopover
+          apiBaseUrl={apiBaseUrl}
+          repos={repos}
+          activeFile={activeFile}
+          latestIdeContext={latestIdeContext}
+          ideJumpPreview={ideJumpPreview}
+          bridgeStatus={effectiveBridgeStatus}
+          pollingEnabled={idePollingEnabled}
+          autoLocate={ideAutoLocate}
+          pollingError={idePollingError}
+          polling={polling}
+          contextHistory={
+            ideContextHistory.length > 0
+              ? ideContextHistory
+              : latestIdeContext
+                ? [latestIdeContext]
+                : []
+          }
+          requestJump={onRequestIdeJump}
+          onJumpGenerated={setIdeJumpPreview}
+          onOpenUri={onOpenIdeUri}
+          onClose={() => setIdeOpen(false)}
+          onLocateContext={locateContextEvent}
+          onOpenGuideEntry={handleOpenGuideForContext}
+          onTogglePolling={toggleIdePolling}
+          onToggleAutoLocate={toggleIdeAutoLocate}
+          onPollNow={() => void pollNow()}
+        />
+      )}
 
-          {latestIdeContext ? (
-            <div style={{ display: "grid", gap: 6, fontSize: 12 }}>
-              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                <span className="wb-badge wb-badge--success mono">{latestIdeContext.editor}</span>
-                <span className="mono" style={{ color: "var(--text-primary)", fontSize: 11.5 }}>
-                  {latestIdeContext.relative_path}:{latestIdeContext.line}
-                  {latestIdeContext.end_line ? `-${latestIdeContext.end_line}` : ""}
-                </span>
-              </div>
-              {latestIdeContext.selection && (
-                <pre className="wb-code-block" style={{ maxHeight: 110, padding: 8, fontSize: 11 }}>
-                  {latestIdeContext.selection}
-                </pre>
-              )}
-              {onLocateIdeContext && (
-                <button
-                  type="button"
-                  data-testid="ide-locate-btn"
-                  className="wb-btn wb-btn--primary"
-                  onClick={() => {
-                    onLocateIdeContext(latestIdeContext);
-                    setIdeOpen(false);
-                  }}
-                >
-                  在中栏源码视图定位此选区
-                </button>
-              )}
-            </div>
-          ) : (
-            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-              尚未收到 IDE 选区上下文。可在 VS Code / PyCharm External Tool 中调用 POST /api/ide/context。
-            </div>
-          )}
-
-          {ideJumpPreview && (
-            <div
-              style={{
-                paddingTop: 8,
-                borderTop: "1px solid var(--border-subtle)",
-                display: "grid",
-                gap: 4,
-              }}
-            >
-              <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-                最近跳转指令（{ideJumpPreview.editor}）：
-              </div>
-              <code
-                className="mono"
-                style={{
-                  fontSize: 11,
-                  padding: "4px 6px",
-                  borderRadius: 4,
-                  background: "var(--bg-code)",
-                  wordBreak: "break-all",
-                }}
-              >
-                {ideJumpPreview.cli_command}
-              </code>
-            </div>
-          )}
-        </div>
+      {/* IDE 新选区实时到达浮动定位提示（F25） */}
+      {ideContextToast && (
+        <IdeContextToast
+          event={ideContextToast.event}
+          repo={toastRepo}
+          autoLocated={ideContextToast.autoLocated}
+          onLocate={(evt) => {
+            locateContextEvent(evt);
+            dismissIdeContextToast();
+          }}
+          onOpenGuide={handleOpenGuideForContext}
+          onDismiss={dismissIdeContextToast}
+        />
       )}
     </header>
   );

@@ -476,7 +476,7 @@
       "点击源码行号或地图节点的 VS Code / PyCharm 跳转按钮，断言调用 /api/ide/jump 并支持触发 URI 或复制 code -g / charm --line 命令",
       "模拟 /api/ide/context/latest 返回新选区事件，断言工作台显示定位提示并自动打开对应文件高亮目标行范围"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F26",

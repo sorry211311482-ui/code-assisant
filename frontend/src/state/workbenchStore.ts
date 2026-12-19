@@ -101,6 +101,19 @@ export interface ActiveFileSelection {
   node_id?: string;
 }
 
+export type IdeBridgeStatus = "connected" | "idle" | "error";
+
+export interface IdeContextToastState {
+  event: IdeContextEvent;
+  autoLocated: boolean;
+}
+
+function ideEventFingerprint(evt: IdeContextEvent | null): string | null {
+  if (!evt) return null;
+  if (evt.event_id && evt.event_id.trim()) return evt.event_id.trim();
+  return `${evt.repo_id}::${evt.relative_path}::${evt.line}::${evt.end_line ?? ""}::${evt.received_at ?? ""}`;
+}
+
 export interface WorkbenchState {
   repos: RepoInfo[];
   referenceRepoId: string | null;
@@ -133,6 +146,14 @@ export interface WorkbenchState {
 
   latestIdeContext: IdeContextEvent | null;
   ideJumpPreview: IdeJumpResponse | null;
+  ideBridgeStatus: IdeBridgeStatus;
+  idePollingEnabled: boolean;
+  ideAutoLocate: boolean;
+  idePollingError: string | null;
+  lastSeenIdeEventId: string | null;
+  ideContextToast: IdeContextToastState | null;
+  ideContextHistory: IdeContextEvent[];
+  ideGuidePrompt: string | null;
   actionLog: OpenUIAction[];
 }
 
@@ -172,6 +193,18 @@ export interface WorkbenchActions {
 
   setLatestIdeContext: (evt: IdeContextEvent | null) => void;
   setIdeJumpPreview: (jump: IdeJumpResponse | null) => void;
+  setIdeBridgeStatus: (status: IdeBridgeStatus, error?: string | null) => void;
+  setIdePollingEnabled: (enabled: boolean) => void;
+  toggleIdePolling: () => void;
+  setIdeAutoLocate: (enabled: boolean) => void;
+  toggleIdeAutoLocate: () => void;
+  receiveIdeContextEvent: (
+    evt: IdeContextEvent,
+    options?: { isInitial?: boolean; autoLocate?: boolean }
+  ) => boolean;
+  applyIdeContextLocation: (evt: IdeContextEvent) => void;
+  dismissIdeContextToast: () => void;
+  setIdeGuidePrompt: (prompt: string | null) => void;
   pushActionLog: (action: OpenUIAction) => void;
   clearActionLog: () => void;
 }
@@ -221,7 +254,7 @@ const INITIAL_TAB_SCROLLS: Record<CenterTabId, number> = {
 export function createWorkbenchStore(
   initialOverrides?: Partial<WorkbenchState>
 ): StoreApi<WorkbenchStore> {
-  return createStore<WorkbenchStore>((set) => ({
+  return createStore<WorkbenchStore>((set, get) => ({
     repos: [],
     referenceRepoId: null,
     workspaceRepoId: null,
@@ -253,6 +286,14 @@ export function createWorkbenchStore(
 
     latestIdeContext: null,
     ideJumpPreview: null,
+    ideBridgeStatus: "idle",
+    idePollingEnabled: true,
+    ideAutoLocate: true,
+    idePollingError: null,
+    lastSeenIdeEventId: null,
+    ideContextToast: null,
+    ideContextHistory: [],
+    ideGuidePrompt: null,
     actionLog: [],
     ...initialOverrides,
 
@@ -369,8 +410,127 @@ export function createWorkbenchStore(
     setPatchGuardError: (err) => set({ patchGuardError: err }),
     setPatchConfirmResult: (res) => set({ patchConfirmResult: res }),
 
-    setLatestIdeContext: (evt) => set({ latestIdeContext: evt }),
+    setLatestIdeContext: (evt) =>
+      set((state) => {
+        const fp = ideEventFingerprint(evt);
+        const nextHistory = evt
+          ? [
+              evt,
+              ...state.ideContextHistory.filter(
+                (item) => ideEventFingerprint(item) !== fp
+              ),
+            ].slice(0, 10)
+          : state.ideContextHistory;
+        return {
+          latestIdeContext: evt,
+          ideBridgeStatus: evt ? "connected" : state.idePollingError ? "error" : "idle",
+          lastSeenIdeEventId: fp ?? state.lastSeenIdeEventId,
+          ideContextHistory: nextHistory,
+        };
+      }),
+
     setIdeJumpPreview: (jump) => set({ ideJumpPreview: jump }),
+
+    setIdeBridgeStatus: (status, error = null) =>
+      set({
+        ideBridgeStatus: status,
+        idePollingError: status === "error" ? error : null,
+      }),
+
+    setIdePollingEnabled: (enabled) => set({ idePollingEnabled: enabled }),
+
+    toggleIdePolling: () =>
+      set((state) => ({ idePollingEnabled: !state.idePollingEnabled })),
+
+    setIdeAutoLocate: (enabled) => set({ ideAutoLocate: enabled }),
+
+    toggleIdeAutoLocate: () =>
+      set((state) => ({ ideAutoLocate: !state.ideAutoLocate })),
+
+    receiveIdeContextEvent: (evt, options) => {
+      const fp = ideEventFingerprint(evt);
+      if (!fp) return false;
+      const current = get();
+      if (current.lastSeenIdeEventId === fp) {
+        return false;
+      }
+
+      const isInitial = Boolean(options?.isInitial);
+      const shouldAutoLocate = !isInitial && (options?.autoLocate ?? current.ideAutoLocate);
+      const nextHistory = [
+        evt,
+        ...current.ideContextHistory.filter((item) => ideEventFingerprint(item) !== fp),
+      ].slice(0, 10);
+
+      const matchedRepo = current.repos.find((r) => r.repo_id === evt.repo_id);
+      const nextLocationPatch: Partial<WorkbenchState> = shouldAutoLocate
+        ? {
+            activeRepoRole: matchedRepo ? matchedRepo.role : current.activeRepoRole,
+            referenceRepoId:
+              matchedRepo?.role === "reference" ? matchedRepo.repo_id : current.referenceRepoId,
+            workspaceRepoId:
+              matchedRepo?.role === "workspace" ? matchedRepo.repo_id : current.workspaceRepoId,
+            activeFile: {
+              repo_id: evt.repo_id,
+              path: evt.relative_path,
+              start_line: Math.max(1, Math.floor(evt.line || 1)),
+              end_line:
+                typeof evt.end_line === "number" && evt.end_line > evt.line
+                  ? Math.floor(evt.end_line)
+                  : undefined,
+            },
+            centerTab: "source_mental_model",
+          }
+        : {};
+
+      set({
+        latestIdeContext: evt,
+        lastSeenIdeEventId: fp,
+        ideBridgeStatus: "connected",
+        idePollingError: null,
+        ideContextHistory: nextHistory,
+        ideContextToast: isInitial
+          ? current.ideContextToast
+          : {
+              event: evt,
+              autoLocated: shouldAutoLocate,
+            },
+        ...nextLocationPatch,
+      });
+
+      return true;
+    },
+
+    applyIdeContextLocation: (evt) =>
+      set((state) => {
+        const matchedRepo = state.repos.find((r) => r.repo_id === evt.repo_id);
+        const fp = ideEventFingerprint(evt);
+        return {
+          latestIdeContext: evt,
+          lastSeenIdeEventId: fp ?? state.lastSeenIdeEventId,
+          ideBridgeStatus: "connected",
+          idePollingError: null,
+          activeRepoRole: matchedRepo ? matchedRepo.role : state.activeRepoRole,
+          referenceRepoId:
+            matchedRepo?.role === "reference" ? matchedRepo.repo_id : state.referenceRepoId,
+          workspaceRepoId:
+            matchedRepo?.role === "workspace" ? matchedRepo.repo_id : state.workspaceRepoId,
+          activeFile: {
+            repo_id: evt.repo_id,
+            path: evt.relative_path,
+            start_line: Math.max(1, Math.floor(evt.line || 1)),
+            end_line:
+              typeof evt.end_line === "number" && evt.end_line > evt.line
+                ? Math.floor(evt.end_line)
+                : undefined,
+          },
+          centerTab: "source_mental_model",
+        };
+      }),
+
+    dismissIdeContextToast: () => set({ ideContextToast: null }),
+
+    setIdeGuidePrompt: (prompt) => set({ ideGuidePrompt: prompt }),
 
     pushActionLog: (action) =>
       set((state) => ({
