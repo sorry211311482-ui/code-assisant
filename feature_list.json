@@ -174,7 +174,7 @@
       "写入包含模拟 sk-test-secret 的 Trace 事件，断言落盘 JSONL 与 GET /api/traces/{trace_id} 输出中密钥已脱敏",
       "运行 pytest 执行健康检查、文件切片、学习记忆 CRUD、IDE 接口与 Trace 记录单测，断言 100% 通过"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F10",

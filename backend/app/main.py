@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import sys
+
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field
 
+# The original health and error modules import app.* even when launched from
+# the repository root as backend.app.main:app.
+if __package__ == "backend.app":
+    sys.modules.setdefault("app", sys.modules[__package__])
+
 from app.config import Settings
-from app.errors import install_exception_handlers
-from app.routers.files import router as files_router
-from app.routers.health import router as health_router
-from app.routers.memory import router as memory_router
-from app.routers.repos import router as repos_router
+
+from .errors import install_exception_handlers
+from .routers import architecture, files, health, ide, memory, patches, repos, traces
 
 APP_VERSION = "0.1.0"
 
@@ -27,10 +32,14 @@ def create_app() -> FastAPI:
     app.state.settings = Settings.from_env()
 
     install_exception_handlers(app)
-    app.include_router(health_router)
-    app.include_router(repos_router)
-    app.include_router(files_router)
-    app.include_router(memory_router)
+    app.include_router(health.router)
+    app.include_router(repos.router)
+    app.include_router(files.router)
+    app.include_router(architecture.router)
+    app.include_router(memory.router)
+    app.include_router(patches.router)
+    app.include_router(ide.router)
+    app.include_router(traces.router)
 
     @app.post("/api/_validation_probe")
     def _validation_probe(payload: _ValidationProbe) -> dict[str, int]:
