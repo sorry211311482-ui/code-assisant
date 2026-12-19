@@ -499,3 +499,28 @@ Agent 循环**仅暴露只读检索/分析工具与「只生成提案不落盘�
 - **自检**：`bash init.sh` 选择 Python 3.11+，按 backend/pyproject.toml 检查运行包，缺失时使用项目 .venv 安装。检查 Node 和 npm，按 Vite 8 要求使用 Node 20.19+（20.x）或 ≥22.12，缺依赖时在 frontend/ 执行 npm ci。用隔离的 ASGI 请求校验 FastAPI 的 GET /api/health，统计功能清单，通过 smoke 校验依赖图、规格锚点与全部契约正反例。无需占用服务端口。
 - **启动**：`bash init.sh --start` 通过自检后在 127.0.0.1 启动 Uvicorn 和 Vite，默认端口 8000 / 5173，可用 `BACKEND_PORT` / `FRONTEND_PORT` 覆盖。未显式指定端口且默认 8000 或 5173 已被占用时，自动探测下一个可用端口并打印实际访问地址（`http://127.0.0.1:<port>`、`http://localhost:<port>` 与后端地址）；若前端回落到非默认端口且未指定 `CODE_ASSISANT_VITE_CACHE_DIR`，自动隔离 Vite 缓存目录避免触发 Vite 8 进程锁。设置 `VITE_USE_MOCK=false`、对应 `VITE_API_BASE_URL` 与 `VITE_API_PROXY_TARGET`，保留用户主动切换的数据源偏好；就绪探针同时校验后端直连 `/api/health`、前端首页与前端 `/api/health` 代理均返回 200。显式指定的端口被占用或任一子进程异常退出时返回非零并提示原因，退出时回收自身启动的进程。Live 启动时若健康响应的 `api_key_configured=false`，自动打开文件仍显示源码，跳过自动心智模型推理并提示配置密钥；未挂载仓库时骨架地图区域显示挂载引导而非持续加载中。页面图标随首页提供，无需额外请求 favicon.ico。
 - **快捷键**：PyCharm External Tools 和 VS Code process task 将编辑器、绝对路径、起始或光标行号和选区分别传给 `scripts/send_selection.py`，由脚本编码 JSON 并仅向本机后端上报，避免把源码拼入 shell 或 JSON 模板。
+
+## macOS 原生 SwiftUI 客户端（Module 1：应用壳与代码地图）
+
+### 定位与范围
+- **形态**：基于 Swift Package Manager（`macos/Package.swift`，macOS 14+）构建原生 macOS SwiftUI 应用 `CodeAssistant.app`，直接复用本地 Python FastAPI 后端（`backend/`）冻结 REST API，不修改也不破坏现有后端契约、测试与 `evals/`。
+- **第一期边界**：专注做好「原生应用壳 + 交互式代码地图」，单主视图突出地图画布，不内置多标签页、不暴露 Mock/Live 调试开关、不默认铺开三栏。
+- **模块拆分**：
+  - `macos/Sources/CodeAssistantCore/`：数据模型（严格对齐 `snake_case` REST 契约）、绕过系统代理的本地 HTTP `APIClient`、无重叠拓扑分层布局与上下游链路计算引擎 `GraphLayoutEngine`、自动探测/按需拉起与退出回收子进程的 `BackendManager`（可独立执行 `swift test`）。
+  - `macos/Sources/CodeAssistantApp/`：原生 SwiftUI 窗口与菜单、极简原生 `.toolbar`、空态欢迎页与 `NSOpenPanel` 仓库挂载、整屏点阵画布与贝塞尔有向连线、点击高亮上下游链路与按需展开的 `.inspector(isPresented:)` 节点详情面板。
+- **打包与启动脚本**：
+  - `scripts/build_macos_app.sh`：编译原生二进制并组装标准可双击运行的 `macos/build/CodeAssistant.app`（含 `Info.plist`、`CFBundleIdentifier`、应用图标与仓库根目录元数据；构建产物已加入 `.gitignore`）。
+  - `scripts/open_macos_app.sh`：自动检查并在缺失或源码更新时构建后拉起 `CodeAssistant.app`。
+
+### 本地后端自动连接与生命周期（`BackendManager`）
+1. **探测顺序**：优先检测环境变量 `CODE_ASSISANT_BACKEND_URL`，随后依次探测 `http://127.0.0.1:8001/api/health` 与 `http://127.0.0.1:8000/api/health`；所有回环 HTTP 请求强制绕过系统代理，并校验响应为 `status == "ok"` 的 `code-assisant` 健康载荷。
+2. **按需自动拉起**：若未探测到运行中的后端，自动定位仓库根目录与本地 Python/Uvicorn（优先 `.venv/bin/uvicorn` / `.venv/bin/python`，再回退系统/环境 Python 3.11+），选取空闲回环端口（默认从 `18001` 起探测，先做 IPv4/IPv6 连接与 bind 双校验），后台拉起 `uvicorn backend.app.main:app` 并轮询 `/api/health` 就绪。
+3. **优雅回收**：仅追踪并记录由本 App 自行拉起的子进程句柄；在应用退出（`applicationWillTerminate`）时优雅终止自身子进程，绝不误杀用户已运行的外部后端服务。
+
+### 代码地图交互与排版契约（Module 1）
+- **布局与视觉**：`GraphLayoutEngine` 对有向图执行确定性去环拓扑分层，并在单层节点密集时平衡折行分列（兼顾链式调用与扇出型中心依赖图），保证所有节点卡片边界严格无重叠且在「适应画布（Fit to View）」下保持清晰可读；采用系统浅色/深色自适应材质、细边框、单一系统强调色（`.accentColor`）与掌握度语义圆点（待读灰 / 有困惑橙 / 已掌握绿）。
+- **核心交互**：
+  - 原生 Toolbar 提供仓库切换菜单、`+ 添加仓库`（`NSOpenPanel` + 角色选择 `reference`/`workspace` 调用 `POST /api/repos/mount`）、节点搜索框、缩放控制（`-` / 百分比 / `+` / `适应画布`）与刷新按钮；
+  - 点击任意节点立即高亮其直接上游/下游节点与连线，其余节点柔和降暗（opacity ~0.25），并按需展开右侧 `.inspector` 显示路径、语言/角色标签、实时同步 `PUT /api/memory/{repo_id}/nodes/{node_id}` 的掌握度与一句话笔记、可点击居中跳转的上下游芯片、`GET /api/repos/{repo_id}/file` 源码行区间预览以及 VS Code / PyCharm / Finder 快捷打开；
+  - 画布左下角半透明胶囊展示 `<repo> · <N> 个核心模块 · 已过滤 <M> 个辅助文件`。
+
