@@ -424,7 +424,7 @@
       "渲染 DualRepoDiff 样例，断言清晰区分参考仓（🔒只读）与我的项目并列出 similarities 与按 high/medium/low 分级的 gaps",
       "点击某条差距建议的「生成改进补丁提案」，断言触发 request_patch_proposal 动作且目标仅指向 workspace 仓库"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F23",
