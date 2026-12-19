@@ -133,7 +133,7 @@
       "向 role=workspace 发起提案获得 proposal_id 与 confirm_token，测试无 token/伪造 token/重复使用 token 均返回 403，外部修改文件后确认返回 409 FILE_CONFLICT",
       "使用有效 token 且 confirmed_by_user=true 调用 /api/patches/confirm，断言原子落盘成功且 guard 用例 3/3 通过"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "F08",
